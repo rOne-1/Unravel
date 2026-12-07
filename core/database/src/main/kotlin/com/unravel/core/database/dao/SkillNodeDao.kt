@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.unravel.core.database.entity.SkillNodeEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -22,15 +23,25 @@ interface SkillNodeDao {
     @Query("UPDATE skill_nodes SET isUnlocked = :isUnlocked WHERE id = :id")
     suspend fun updateUnlockedState(id: String, isUnlocked: Boolean)
 
-    @Query("UPDATE skill_nodes SET hasSeenConceptBlueprint = 1 WHERE id = :algorithmId")
-    suspend fun markConceptBlueprintSeen(algorithmId: String)
+    @Transaction
+    suspend fun markConceptBlueprintSeen(algorithmId: String) {
+        val node = getSkillNodeById(algorithmId) ?: return
+        if (!node.hasSeenConceptBlueprint) {
+            insertSkillNode(node.copy(hasSeenConceptBlueprint = true))
+        }
+    }
 
-    @Query(
-        "UPDATE skill_nodes SET hasCompletedGuidedLearn = 1, " +
-            "masteryState = CASE WHEN masteryState = 'UNEXPLORED' THEN 'TINKERED' ELSE masteryState END " +
-            "WHERE id = :algorithmId"
-    )
-    suspend fun markGuidedLearnCompleted(algorithmId: String)
+    @Transaction
+    suspend fun markGuidedLearnCompleted(algorithmId: String) {
+        val node = getSkillNodeById(algorithmId) ?: return
+        val nextMastery = if (node.masteryState == "UNEXPLORED") "TINKERED" else node.masteryState
+        insertSkillNode(
+            node.copy(
+                hasCompletedGuidedLearn = true,
+                masteryState = nextMastery
+            )
+        )
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSkillNodes(nodes: List<SkillNodeEntity>)
