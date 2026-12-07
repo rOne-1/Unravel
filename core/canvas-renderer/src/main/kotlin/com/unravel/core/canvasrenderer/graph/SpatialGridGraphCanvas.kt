@@ -28,11 +28,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.layout.GraphLayoutEngine
+import com.unravel.core.engine.model.CalloutAnchor
+import com.unravel.core.engine.model.CanvasCallout
 import com.unravel.core.engine.model.SpatialMode
 import com.unravel.core.engine.model.VisualStructureState.SpatialGridGraphState
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.math.max
 import kotlin.math.min
 
@@ -120,7 +125,8 @@ fun SpatialGridGraphCanvas(
     onCellTap: ((row: Int, col: Int) -> Unit)? = null,
     onVertexTap: ((vertexId: String) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    onCellDragPaint: ((row: Int, col: Int) -> Unit)? = null
+    onCellDragPaint: ((row: Int, col: Int) -> Unit)? = null,
+    callouts: ImmutableList<CanvasCallout> = persistentListOf()
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -467,6 +473,60 @@ fun SpatialGridGraphCanvas(
                     textLayoutResult = textMeasure,
                     topLeft = Offset(pos.x - textMeasure.size.width / 2f, pos.y - textMeasure.size.height / 2f)
                 )
+            }
+        }
+
+        // Draw Spatial CanvasCallouts (WP-66 — Zero-Allocation)
+        if (callouts.isNotEmpty()) {
+            val gridMetrics = if (state.mode == SpatialMode.GRID_2D) {
+                SpatialGridLayoutCalculator.calculateGridMetrics(
+                    state, width, height, padLeftPx, padTopPx, padRightPx, padBottomPx, baseMarginPx
+                )
+            } else {
+                null
+            }
+            fun centerOf(vertexId: String): Offset? {
+                val v = vertexMap[vertexId] ?: return null
+                return if (gridMetrics != null) {
+                    gridMetrics.cellRect(v.gridRow, v.gridCol, 2.dp.toPx()).center
+                } else {
+                    SpatialGridLayoutCalculator.calculateFreeVertexPosition(
+                        v.normX, v.normY, width, height, vertexRadiusPx,
+                        padLeftPx, padTopPx, padRightPx, padBottomPx
+                    )
+                }
+            }
+            for (callout in callouts) {
+                when (val anchor = callout.anchor) {
+                    is CalloutAnchor.NodeId -> {
+                        val pos = centerOf(anchor.nodeId) ?: continue
+                        drawCalloutPill(
+                            label = callout.label,
+                            desiredCenterX = pos.x,
+                            desiredTopY = pos.y - (gridMetrics?.cellSize?.div(2f) ?: vertexRadiusPx) - 22.dp.toPx(),
+                            tone = callout.tone,
+                            colors = colors,
+                            textMeasurer = textMeasurer,
+                            textStyle = cellLabelStyle,
+                            cornerRadius = cellCornerRadiusObj
+                        )
+                    }
+                    is CalloutAnchor.Edge -> {
+                        val p1 = centerOf(anchor.fromId) ?: continue
+                        val p2 = centerOf(anchor.toId) ?: continue
+                        drawCalloutPill(
+                            label = callout.label,
+                            desiredCenterX = (p1.x + p2.x) / 2f,
+                            desiredTopY = (p1.y + p2.y) / 2f - 10.dp.toPx(),
+                            tone = callout.tone,
+                            colors = colors,
+                            textMeasurer = textMeasurer,
+                            textStyle = cellLabelStyle,
+                            cornerRadius = cellCornerRadiusObj
+                        )
+                    }
+                    else -> Unit
+                }
             }
         }
     }

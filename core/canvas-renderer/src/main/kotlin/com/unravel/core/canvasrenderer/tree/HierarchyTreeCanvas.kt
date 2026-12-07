@@ -27,11 +27,15 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.CalloutAnchor
+import com.unravel.core.engine.model.CanvasCallout
 import com.unravel.core.engine.model.TreeEdge
 import com.unravel.core.engine.model.TreeNode
 import com.unravel.core.engine.model.VisualStructureState.HierarchyTreeState
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlin.math.abs
@@ -124,7 +128,8 @@ fun HierarchyTreeCanvas(
     onNodeTap: ((String) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     showGhostInsertionSlots: Boolean = false,
-    onGhostSlotTap: ((parentNodeId: String, isLeft: Boolean) -> Unit)? = null
+    onGhostSlotTap: ((parentNodeId: String, isLeft: Boolean) -> Unit)? = null,
+    callouts: ImmutableList<CanvasCallout> = persistentListOf()
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -470,6 +475,40 @@ fun HierarchyTreeCanvas(
                     )
                     pillX += pillW + 6.dp.toPx()
                 }
+            }
+        }
+
+        // 5. Draw Spatial CanvasCallouts (WP-66 — Zero-Allocation)
+        for (callout in callouts) {
+            when (val anchor = callout.anchor) {
+                is CalloutAnchor.NodeId -> {
+                    val pos = layout.nodeCenters[anchor.nodeId] ?: continue
+                    drawCalloutPill(
+                        label = callout.label,
+                        desiredCenterX = pos.x,
+                        desiredTopY = pos.y - nodeRadiusPx - 24.dp.toPx(),
+                        tone = callout.tone,
+                        colors = colors,
+                        textMeasurer = textMeasurer,
+                        textStyle = badgeTextStyle,
+                        cornerRadius = badgeCornerRadiusObj
+                    )
+                }
+                is CalloutAnchor.Edge -> {
+                    val fromPos = layout.nodeCenters[anchor.fromId] ?: continue
+                    val toPos = layout.nodeCenters[anchor.toId] ?: continue
+                    drawCalloutPill(
+                        label = callout.label,
+                        desiredCenterX = (fromPos.x + toPos.x) / 2f,
+                        desiredTopY = (fromPos.y + toPos.y) / 2f - 10.dp.toPx(),
+                        tone = callout.tone,
+                        colors = colors,
+                        textMeasurer = textMeasurer,
+                        textStyle = badgeTextStyle,
+                        cornerRadius = badgeCornerRadiusObj
+                    )
+                }
+                else -> Unit
             }
         }
     }

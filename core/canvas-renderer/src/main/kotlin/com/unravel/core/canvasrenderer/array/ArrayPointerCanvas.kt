@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,12 +26,18 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawHorizontalThresholdCallout
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawPairBracketCallout
 import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
 import com.unravel.core.canvasrenderer.interpolator.ParabolicArcInterpolator
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.ArrayNode
+import com.unravel.core.engine.model.CalloutAnchor
+import com.unravel.core.engine.model.CanvasCallout
 import com.unravel.core.engine.model.HapticCue
 import com.unravel.core.engine.model.VisualStructureState
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
@@ -54,7 +61,8 @@ fun ArrayPointerCanvas(
     onSwap: ((indexA: Int, indexB: Int) -> Unit)? = null,
     onBarTap: ((index: Int) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    onPointerDrag: ((pointerName: String, targetIndex: Int) -> Unit)? = null
+    onPointerDrag: ((pointerName: String, targetIndex: Int) -> Unit)? = null,
+    callouts: ImmutableList<CanvasCallout> = persistentListOf()
 ) {
     val hapticEngine = LocalHapticEngine.current
     val colors = UnravelTheme.colors
@@ -82,6 +90,8 @@ fun ArrayPointerCanvas(
     // Pre-allocated reusable paths to guarantee zero heap allocations in onDraw
     val cachedBarPath = remember { Path() }
     val cachedBadgePath = remember { Path() }
+    val cachedCalloutPath = remember { Path() }
+    val cachedThresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
     val textMeasurer = rememberTextMeasurer()
 
     // Pre-compute text styles with theme tokens
@@ -438,6 +448,97 @@ fun ArrayPointerCanvas(
                     val vY = (aBottom + 2.dp.toPx()).coerceAtMost((size.height - valLayout.size.height).coerceAtLeast(0f))
                     drawText(textLayoutResult = valLayout, topLeft = Offset(vX, vY))
                 }
+            }
+        }
+
+        // 7. Draw Spatial CanvasCallouts (WP-66 — Zero-Allocation)
+        for (callout in callouts) {
+            when (val anchor = callout.anchor) {
+                is CalloutAnchor.HorizontalThreshold -> {
+                    val refGeom = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                        index = 0,
+                        value = anchor.value.coerceAtMost(maxValue),
+                        maxValue = maxValue,
+                        itemCount = itemCount,
+                        canvasSize = size,
+                        horizontalPadding = baseHorizontalPaddingPx,
+                        topMargin = regions.primaryTop,
+                        bottomMargin = primaryBottomMargin
+                    )
+                    drawHorizontalThresholdCallout(
+                        label = callout.label,
+                        thresholdY = refGeom.rect.top,
+                        leftX = baseHorizontalPaddingPx,
+                        rightX = size.width - baseHorizontalPaddingPx,
+                        tone = callout.tone,
+                        colors = colors,
+                        textMeasurer = textMeasurer,
+                        textStyle = badgeTextStyle,
+                        cornerRadius = badgeCornerRadiusObj,
+                        cachedDashEffect = cachedThresholdDash
+                    )
+                }
+                is CalloutAnchor.PairIndices -> {
+                    if (anchor.indexA in 0 until itemCount && anchor.indexB in 0 until itemCount) {
+                        val gA = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                            index = anchor.indexA,
+                            value = items[anchor.indexA].value,
+                            maxValue = maxValue,
+                            itemCount = itemCount,
+                            canvasSize = size,
+                            horizontalPadding = baseHorizontalPaddingPx,
+                            topMargin = regions.primaryTop,
+                            bottomMargin = primaryBottomMargin
+                        )
+                        val gB = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                            index = anchor.indexB,
+                            value = items[anchor.indexB].value,
+                            maxValue = maxValue,
+                            itemCount = itemCount,
+                            canvasSize = size,
+                            horizontalPadding = baseHorizontalPaddingPx,
+                            topMargin = regions.primaryTop,
+                            bottomMargin = primaryBottomMargin
+                        )
+                        drawPairBracketCallout(
+                            label = callout.label,
+                            leftCenterX = gA.center.x,
+                            rightCenterX = gB.center.x,
+                            anchorTopY = minOf(gA.rect.top, gB.rect.top),
+                            tone = callout.tone,
+                            colors = colors,
+                            textMeasurer = textMeasurer,
+                            textStyle = badgeTextStyle,
+                            cornerRadius = badgeCornerRadiusObj,
+                            cachedPath = cachedCalloutPath
+                        )
+                    }
+                }
+                is CalloutAnchor.SingleIndex -> {
+                    if (anchor.index in 0 until itemCount) {
+                        val g = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                            index = anchor.index,
+                            value = items[anchor.index].value,
+                            maxValue = maxValue,
+                            itemCount = itemCount,
+                            canvasSize = size,
+                            horizontalPadding = baseHorizontalPaddingPx,
+                            topMargin = regions.primaryTop,
+                            bottomMargin = primaryBottomMargin
+                        )
+                        drawCalloutPill(
+                            label = callout.label,
+                            desiredCenterX = g.center.x,
+                            desiredTopY = g.rect.top - 26.dp.toPx(),
+                            tone = callout.tone,
+                            colors = colors,
+                            textMeasurer = textMeasurer,
+                            textStyle = badgeTextStyle,
+                            cornerRadius = badgeCornerRadiusObj
+                        )
+                    }
+                }
+                else -> Unit
             }
         }
     }
