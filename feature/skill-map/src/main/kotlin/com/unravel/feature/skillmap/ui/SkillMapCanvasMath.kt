@@ -31,12 +31,13 @@ object SkillMapCanvasMath {
     const val MIN_SCALE: Float = 0.5f
     const val MAX_SCALE: Float = 2.5f
 
-    const val NODE_WIDTH_DP: Float = 140f
-    const val NODE_HEIGHT_DP: Float = 64f
+    const val NODE_WIDTH_DP: Float = 156f
+    const val NODE_HEIGHT_DP: Float = 76f
     const val HIT_PADDING_DP: Float = 12f
     const val SLACK_SAG_DP: Float = 36f
     const val ARROW_LENGTH_DP: Float = 8f
     const val ARROW_WING_DP: Float = 5f
+    const val TOP_HUD_CLEARANCE_DP: Float = 152f
 
     /**
      * Clamps scale between [MIN_SCALE] (0.5x) and [MAX_SCALE] (2.5x).
@@ -152,19 +153,35 @@ object SkillMapCanvasMath {
     }
 
     /**
-     * Computes the target pan offset required to center the camera on a given cluster.
+     * Computes the target pan offset required to center the camera on a given cluster,
+     * optionally offsetting downward by [topHudOffsetDp] so cluster headers clear the top HUD (WP-78).
      */
     fun computeClusterPan(
         cluster: ClusterBounds,
         scale: Float,
         viewportSize: Size,
-        density: Float
+        density: Float,
+        topHudOffsetDp: Float = 0f
     ): Offset {
         val clusterCenterX = (cluster.minX + cluster.maxX) / 2f * density
         val clusterCenterY = (cluster.minY + cluster.maxY) / 2f * density
+        val topHudPx = topHudOffsetDp * density
+        val safeViewportCenterY = if (topHudPx > 0f && viewportSize.height > topHudPx) {
+            topHudPx + (viewportSize.height - topHudPx) / 2f
+        } else {
+            viewportSize.height / 2f
+        }
+        val centeredY = safeViewportCenterY - clusterCenterY * scale
+        val minTopScreenY = topHudPx + 12f * density
+        val clusterTopScreenY = cluster.minY * density * scale + centeredY
+        val adjustedY = if (topHudPx > 0f && clusterTopScreenY < minTopScreenY) {
+            minTopScreenY - cluster.minY * density * scale
+        } else {
+            centeredY
+        }
         val rawPan = Offset(
             x = viewportSize.width / 2f - clusterCenterX * scale,
-            y = viewportSize.height / 2f - clusterCenterY * scale
+            y = adjustedY
         )
         return clampPan(rawPan, scale, viewportSize, density)
     }

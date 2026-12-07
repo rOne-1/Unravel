@@ -74,7 +74,8 @@ class SkillMapCanvasState(
             cluster = cluster,
             scale = scale,
             viewportSize = viewportSize,
-            density = density
+            density = density,
+            topHudOffsetDp = SkillMapCanvasMath.TOP_HUD_CLEARANCE_DP
         )
         animateTo(targetPan = targetPan, targetScale = scale)
     }
@@ -141,7 +142,8 @@ class SkillMapCanvasState(
             cluster = cluster,
             scale = scale,
             viewportSize = viewportSize,
-            density = density
+            density = density,
+            topHudOffsetDp = SkillMapCanvasMath.TOP_HUD_CLEARANCE_DP
         )
         panOffset = targetPan
     }

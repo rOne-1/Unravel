@@ -246,13 +246,45 @@ fun SkillMapScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Quick-Jump Cluster Pill Strip
+            // 3. Quick-Jump Cluster Pill Strip + [🔓 Free Explore] Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val freeExploreShape = RoundedCornerShape(10.dp)
+                val freeExploreActive = uiState.freeExplorationUnlocked
+                Box(
+                    modifier = Modifier
+                        .clip(freeExploreShape)
+                        .background(
+                            if (freeExploreActive) colors.electricVioletBright.copy(alpha = 0.35f)
+                            else colors.surfaceGlass.copy(alpha = 0.65f)
+                        )
+                        .border(
+                            1.dp,
+                            if (freeExploreActive) colors.neonMint else colors.electricVioletBright,
+                            freeExploreShape
+                        )
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() }
+                        ) {
+                            onIntent(SkillMapIntent.ToggleFreeExploration(!freeExploreActive))
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (freeExploreActive) "🔓 FREE EXPLORE ON" else "🔓 FREE EXPLORE",
+                        style = typography.hudMicroLabel.copy(
+                            color = if (freeExploreActive) colors.neonMint else colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+
                 for (cluster in uiState.clusterBounds) {
                     val isClusterSelected = cluster.clusterIndex == selectedClusterIndex
                     val pillShape = RoundedCornerShape(10.dp)
@@ -286,14 +318,83 @@ fun SkillMapScreen(
             }
         }
 
-        // 4. Docked "Jump Back In" Floating Frosted Glass Banner
-        Box(
+        // 4. Docked Bottom Column: Locked-Node Prerequisite Toast + "Jump Back In" Banner
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(bottom = navBarPadding.calculateBottomPadding() + 16.dp)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            uiState.lockedNodeToast?.let { toast ->
+                val toastShape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .hazeBlur(
+                            input = HazeInput.Sources(hazeState),
+                            style = glass.toHazeBlurStyle()
+                        )
+                        .clip(toastShape)
+                        .background(colors.surfaceGlass)
+                        .border(1.dp, colors.coralFlame, toastShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "🔒 ${toast.lockedNodeTitle} is locked",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.coralFlame,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = "Complete ${toast.prerequisiteTitle} (or toggle Free Explore) to unlock.",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.textPrimary,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.electricVioletBright)
+                                .clickable {
+                                    onIntent(SkillMapIntent.DismissLockedNodeToast)
+                                    onNavigateToSandbox(toast.prerequisiteId, false)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Open →",
+                                style = typography.hudMicroLabel.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Text(
+                            text = "✕",
+                            style = typography.hudMicroLabel.copy(color = colors.textTelemetry),
+                            modifier = Modifier
+                                .clickable { onIntent(SkillMapIntent.DismissLockedNodeToast) }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+            }
+
             JumpBackInBanner(
                 session = uiState.activeSession,
                 onResumeClick = { algorithmId ->

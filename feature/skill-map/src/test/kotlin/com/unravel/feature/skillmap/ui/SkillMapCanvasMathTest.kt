@@ -197,4 +197,34 @@ class SkillMapCanvasMathTest {
             1e-3f
         )
     }
+
+    @Test
+    fun computeClusterPan_withTopHudClearance_keepsClusterHeaderBelowTopHud() {
+        val cluster = ClusterBounds(
+            clusterIndex = 1,
+            title = "LINEAR FOUNDATIONS",
+            minX = 100f,
+            minY = 100f,
+            maxX = 1100f,
+            maxY = 700f
+        )
+        val viewportSize = Size(1080f, 2200f)
+        val density = 2.0f
+        val scale = 1.0f
+
+        val pan = SkillMapCanvasMath.computeClusterPan(
+            cluster = cluster,
+            scale = scale,
+            viewportSize = viewportSize,
+            density = density,
+            topHudOffsetDp = SkillMapCanvasMath.TOP_HUD_CLEARANCE_DP
+        )
+
+        val clusterTopScreenY = cluster.minY * density * scale + pan.y
+        val topHudPx = SkillMapCanvasMath.TOP_HUD_CLEARANCE_DP * density
+        assertTrue(
+            "Cluster 01 header ($clusterTopScreenY px) must sit below Top HUD ($topHudPx px)",
+            clusterTopScreenY >= topHudPx
+        )
+    }
 }
