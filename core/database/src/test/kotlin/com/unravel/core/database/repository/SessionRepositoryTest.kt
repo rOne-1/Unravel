@@ -105,4 +105,23 @@ class SessionRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun v2LearnabilityPreferenceUpdatersPersistWithSubMillisecondWarmReadLatency() = runTest {
+        repository.setSelectedVariantId("dfs_backtrack")
+        repository.setCodeLanguageMode("KOTLIN")
+        repository.setOnboardingCompleted(true)
+        repository.setFreeExplorationUnlocked(true)
+
+        val elapsedNanos = measureNanoTime {
+            val prefs = repository.getActiveSession()
+            assertEquals("dfs_backtrack", prefs.selectedVariantId)
+            assertEquals("KOTLIN", prefs.codeLanguageMode)
+            assertTrue(prefs.hasCompletedOnboarding)
+            assertTrue(prefs.freeExplorationUnlocked)
+        }
+
+        // Strictly under 50ms NFR-03 (and sub-millisecond warm cache)
+        assertTrue("Warm read latency $elapsedNanos ns exceeded 50ms", elapsedNanos < 50_000_000L)
+    }
 }

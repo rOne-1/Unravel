@@ -1,6 +1,7 @@
 package com.unravel.core.database
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.unravel.core.database.entity.CustomPresetEntity
 import com.unravel.core.database.seed.CurriculumSeed
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,5 +104,104 @@ class UnravelDatabaseTest {
         val afterDelete = db.customPresetDao().getCustomPresetById("preset_1")
         assertNull(afterDelete)
         assertEquals(0, db.customPresetDao().getPresetCountByAlgorithm("two_pointers"))
+    }
+
+    @Test
+    fun markConceptBlueprintSeenAndGuidedLearnProgressionNeverDowngradesMastered() = runTest {
+        val dao = db.skillNodeDao()
+        val nodeId = "two_pointers"
+
+        val initial = dao.getSkillNodeById(nodeId)!!
+        assertFalse(initial.hasSeenConceptBlueprint)
+        assertFalse(initial.hasCompletedGuidedLearn)
+        assertEquals("UNEXPLORED", initial.masteryState)
+
+        dao.markConceptBlueprintSeen(nodeId)
+        val afterBlueprint = dao.getSkillNodeById(nodeId)!!
+        assertTrue(afterBlueprint.hasSeenConceptBlueprint)
+
+        // Completing guided LEARN elevates UNEXPLORED -> TINKERED
+        dao.markGuidedLearnCompleted(nodeId)
+        val afterLearn = dao.getSkillNodeById(nodeId)!!
+        assertTrue(afterLearn.hasCompletedGuidedLearn)
+        assertEquals("TINKERED", afterLearn.masteryState)
+
+        // Promote to MASTERED and re-run guided LEARN -> MUST NOT downgrade MASTERED
+        dao.updateMasteryState(nodeId, "MASTERED")
+        dao.markGuidedLearnCompleted(nodeId)
+        val afterMasteredLearn = dao.getSkillNodeById(nodeId)!!
+        assertTrue(afterMasteredLearn.hasCompletedGuidedLearn)
+        assertEquals("MASTERED", afterMasteredLearn.masteryState)
+    }
+
+    @Test
+    fun migration1To2PreservesExistingSkillNodesAndCustomPresetsWithoutDataLoss() = runTest {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val dbName = "unravel_migration_1_2_test.db"
+        context.deleteDatabase(dbName)
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+
+        // Create authentic v1 schema and seed user progress + custom preset
+        val v1Db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        v1Db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `skill_nodes` (
+                `id` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `category` TEXT NOT NULL,
+                `clusterIndex` INTEGER NOT NULL,
+                `prerequisiteIds` TEXT NOT NULL,
+                `masteryState` TEXT NOT NULL,
+                `isUnlocked` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `custom_presets` (
+                `id` TEXT NOT NULL,
+                `algorithmId` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `datasetPayload` TEXT NOT NULL,
+                `createdAtEpochMs` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        v1Db.execSQL(
+            "INSERT INTO skill_nodes (id, title, category, clusterIndex, prerequisiteIds, masteryState, isUnlocked) " +
+                "VALUES ('two_pointers', 'Two Pointers', 'ARRAY_POINTER', 1, '[]', 'MASTERED', 1)"
+        )
+        v1Db.execSQL(
+            "INSERT INTO custom_presets (id, algorithmId, name, datasetPayload, createdAtEpochMs) " +
+                "VALUES ('user_preset_v1', 'quick_sort', 'Worst Case', '[9,8,7,6]', 1700000001000)"
+        )
+        v1Db.version = 1
+        v1Db.close()
+
+        // Open with Room v2 + explicit MIGRATION_1_2 (no destructive fallback!)
+        val migratedDb = Room.databaseBuilder(context, UnravelDatabase::class.java, dbName)
+            .addMigrations(UnravelDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val migratedNode = migratedDb.skillNodeDao().getSkillNodeById("two_pointers")
+            assertNotNull(migratedNode)
+            assertEquals("MASTERED", migratedNode!!.masteryState)
+            assertTrue(migratedNode.isUnlocked)
+            assertFalse(migratedNode.hasSeenConceptBlueprint)
+            assertFalse(migratedNode.hasCompletedGuidedLearn)
+
+            val migratedPreset = migratedDb.customPresetDao().getCustomPresetById("user_preset_v1")
+            assertNotNull(migratedPreset)
+            assertEquals("Worst Case", migratedPreset!!.name)
+            assertEquals("[9,8,7,6]", migratedPreset.datasetPayload)
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
     }
 }
