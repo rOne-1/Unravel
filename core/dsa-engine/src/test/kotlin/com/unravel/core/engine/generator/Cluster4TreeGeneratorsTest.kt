@@ -152,4 +152,47 @@ class Cluster4TreeGeneratorsTest {
             assertEquals(run1Avl[i].hapticCue, run2Avl[i].hapticCue)
         }
     }
+
+    @Test
+    @DisplayName("BstOperations: Supports all 4 sub-variants, hides AVL balance metrics, and highlights 2-child candidates")
+    fun testBstSubVariantsAndCandidates() {
+        val gen = BstOperationsGenerator()
+        val empty = VisualStructureState.HierarchyTreeState(nodes = kotlinx.collections.immutable.persistentListOf())
+
+        for (variant in listOf("bst_insert", "bst_search", "bst_delete", "bst_inorder")) {
+            val frames = gen.generateFrames(empty, variant)
+            assertTrue(frames.isNotEmpty(), "Variant $variant produced empty frames")
+            for (frame in frames) {
+                val st = frame.structureState as VisualStructureState.HierarchyTreeState
+                assertTrue(!st.showBalanceMetrics, "BST variant $variant must set showBalanceMetrics = false")
+            }
+        }
+
+        val deleteFrames = gen.generateFrames(empty, "bst_delete")
+        assertTrue(
+            deleteFrames.any { (it.structureState as VisualStructureState.HierarchyTreeState).candidateNodeIds.size == 2 },
+            "bst_delete must highlight both Predecessor and Successor in candidateNodeIds"
+        )
+    }
+
+    @Test
+    @DisplayName("AvlRotations: Supports all 5 rotation sub-variants with showBalanceMetrics=true and |BF|<=1")
+    fun testAvlAll5Variants() {
+        val gen = AvlRotationsGenerator()
+        val empty = VisualStructureState.HierarchyTreeState(nodes = kotlinx.collections.immutable.persistentListOf())
+
+        for (variant in listOf("avl_full", "avl_ll_right", "avl_rr_left", "avl_lr_double", "avl_rl_double")) {
+            val frames = gen.generateFrames(empty, variant)
+            assertTrue(frames.isNotEmpty(), "AVL variant $variant produced empty frames")
+            assertTrue(
+                frames.any { it.expectedUserAction is ExpectedAction.RotateSubtree },
+                "AVL variant $variant must trigger at least one rotation"
+            )
+            val finalState = frames.last().structureState as VisualStructureState.HierarchyTreeState
+            assertTrue(finalState.showBalanceMetrics, "AVL must set showBalanceMetrics = true")
+            finalState.nodes.forEach { node ->
+                assertTrue(abs(node.balanceFactor) <= 1, "AVL variant $variant violated |BF|<=1 at node ${node.value}")
+            }
+        }
+    }
 }

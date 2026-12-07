@@ -293,18 +293,18 @@ object AlgorithmBlueprintRegistry {
                         plainLogicLines = persistentListOf(
                             "1. Place both slow and fast pointers at head",
                             "2. Advance slow by 1 step and fast by 2 steps each turn",
-                            "3. If fast reaches null, no cycle exists (terminate)",
-                            "4. If slow == fast, cycle confirmed! Enter Phase 2",
-                            "5. Reset slow = head; advance both slow and fast by 1 step",
-                            "6. Where slow == fast again is the exact cycle entry node"
+                            "3. If slow == fast, cycle confirmed! Enter Phase 2",
+                            "4. If fast reaches null, no cycle exists (terminate)",
+                            "5. Reset slow = head; keep fast at collision node",
+                            "6. Advance both by 1 step until they meet at cycle entry"
                         ),
                         kotlinCodeLines = persistentListOf(
                             "var slow = head; var fast = head",
                             "while (fast?.next != null) { slow = slow?.next; fast = fast.next?.next",
-                            "    if (fast == null) return null // acyclic tail",
                             "    if (slow == fast) break // Phase 1 collision",
-                            "}; slow = head; while (slow != fast) { slow = slow?.next; fast = fast?.next }",
-                            "return slow // Phase 2 exact cycle entry"
+                            "    if (fast == null) return null // acyclic tail",
+                            "}; slow = head // Phase 2: reset slow to head",
+                            "while (slow != fast) { slow = slow?.next; fast = fast?.next }; return slow"
                         )
                     )
                 )
