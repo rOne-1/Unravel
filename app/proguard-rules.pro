@@ -40,7 +40,8 @@
 }
 
 # Preserve Core DSA Engine domain models and polymorphic contracts
-# (Crucial: prevents obfuscation of polymorphic discriminators like VisualStructureState and ExpectedAction)
+# (Crucial: prevents obfuscation of polymorphic discriminators like VisualStructureState,
+# ExpectedAction, CalloutAnchor, StepNarrative, and AlgorithmConceptBlueprint)
 -keep class com.unravel.core.engine.model.** { *; }
 -keep interface com.unravel.core.engine.model.** { *; }
 -keep enum com.unravel.core.engine.model.** { *; }

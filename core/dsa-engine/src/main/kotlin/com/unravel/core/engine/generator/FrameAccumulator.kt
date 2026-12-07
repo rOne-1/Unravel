@@ -8,7 +8,9 @@ import com.unravel.core.engine.model.CallStackFrame
 import com.unravel.core.engine.model.CodeSyncState
 import com.unravel.core.engine.model.ExpectedAction
 import com.unravel.core.engine.model.HapticCue
+import com.unravel.core.engine.model.StepNarrative
 import com.unravel.core.engine.model.TokenRange
+import com.unravel.core.engine.model.VariableWatch
 import com.unravel.core.engine.model.VisualStructureState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -47,7 +49,11 @@ class FrameAccumulator(
         tokenHighlights: List<TokenRange> = emptyList(),
         callStack: List<CallStackFrame> = emptyList(),
         hapticCue: HapticCue = HapticCue.NONE,
-        expectedUserAction: ExpectedAction? = null
+        expectedUserAction: ExpectedAction? = null,
+        plainLineIndex: Int = activeLineIndex,
+        kotlinLineIndex: Int = activeLineIndex,
+        variableWatches: List<VariableWatch> = emptyList(),
+        narrative: StepNarrative = StepNarrative.EMPTY
     ): Boolean {
         if (frames.size >= maxFrames) return false
 
@@ -58,14 +64,29 @@ class FrameAccumulator(
             is VisualStructureState.SpatialGridGraphState -> structureState.vertices.size
         }
 
+        val resolvedWatches = if (variableWatches.isNotEmpty()) {
+            variableWatches.toImmutableList()
+        } else {
+            variables.map { (k, v) -> VariableWatch(name = k, displayValue = v) }.toImmutableList()
+        }
+        val resolvedBindings = if (variables.isNotEmpty()) {
+            variables.toImmutableMap()
+        } else {
+            variableWatches.associate { it.name to it.displayValue }.toImmutableMap()
+        }
+        val resolvedActiveLine = if (kotlinLineIndex > 0) kotlinLineIndex else activeLineIndex
+
         frames.add(
             AlgorithmFrame(
                 stepIndex = frames.size,
                 structureState = structureState,
                 codeSync = CodeSyncState(
-                    activeLineIndex = activeLineIndex,
+                    activeLineIndex = resolvedActiveLine,
                     tokenHighlights = tokenHighlights.toImmutableList(),
-                    variableBindings = variables.toImmutableMap()
+                    variableBindings = resolvedBindings,
+                    plainLineIndex = plainLineIndex,
+                    kotlinLineIndex = kotlinLineIndex,
+                    variableWatches = resolvedWatches
                 ),
                 callStack = callStack.toImmutableList(),
                 metrics = AlgorithmMetrics(
@@ -76,7 +97,8 @@ class FrameAccumulator(
                     allocatedElements = allocated
                 ),
                 hapticCue = hapticCue,
-                expectedUserAction = expectedUserAction
+                expectedUserAction = expectedUserAction,
+                narrative = narrative
             )
         )
         return true
