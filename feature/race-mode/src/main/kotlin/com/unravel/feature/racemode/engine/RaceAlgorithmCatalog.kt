@@ -27,7 +27,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
 /**
- * Educational head-to-head algorithm matchup specification.
+ * Educational head-to-head algorithm matchup specification (WP-79 variant-aware).
  */
 @Immutable
 data class RaceMatchup(
@@ -36,8 +36,61 @@ data class RaceMatchup(
     val category: SandboxCategory,
     val algorithmA: AlgorithmId,
     val algorithmB: AlgorithmId,
-    val description: String
+    val description: String,
+    val labelA: String = algorithmA.title,
+    val labelB: String = algorithmB.title,
+    val defaultPreset: InputPreset = InputPreset.RANDOM,
+    val useAStarA: Boolean = false,
+    val useAStarB: Boolean = true,
+    val useDfsA: Boolean = false,
+    val useDfsB: Boolean = true
 )
+
+/**
+ * Pure causal divergence summarizer explaining WHY one algorithm outperformed the other (WP-79).
+ */
+object RaceDivergenceSummarizer {
+    fun summarize(
+        matchupId: String,
+        labelA: String,
+        labelB: String,
+        stepsA: Int,
+        stepsB: Int,
+        cmpA: Int,
+        cmpB: Int,
+        inputPreset: InputPreset
+    ): String {
+        val presetName = when (inputPreset) {
+            InputPreset.RANDOM -> "Random"
+            InputPreset.NEARLY_SORTED -> "Nearly Sorted"
+            InputPreset.REVERSED -> "Reversed"
+            InputPreset.DUPLICATES -> "Duplicate-Heavy"
+        }
+        return when (matchupId) {
+            "dijkstra_vs_astar" ->
+                "A* finished in $stepsB steps vs. Dijkstra's $stepsA steps by steering directly toward Goal G with Manhattan heuristic h(n) instead of expanding uniformly."
+            "bfs_vs_dfs" ->
+                "BFS explored layer-by-layer ($stepsA steps) to guarantee shortest hop count, whereas DFS plunged depth-first ($stepsB steps) down one corridor before backtracking."
+            "bfs_vs_dijkstra" ->
+                "BFS ($stepsA steps) treats every step equally, while A*/Dijkstra ($stepsB steps) prioritizes lower-cost paths using priority relaxation."
+            "bst_vs_avl" ->
+                "AVL ($stepsB steps) applies rotations whenever |BF| > 1 to preserve O(log n) height, while raw BST ($stepsA steps) lets skewed chains grow unchecked."
+            "linked_reversal_vs_floyd" ->
+                "$labelA completed in $stepsA steps mutating next-pointers in-place, while $labelB completed in $stepsB steps using O(1) fast/slow pointers."
+            "two_pointers_vs_binary_search" ->
+                "$labelB halved the search range in $stepsB steps ($cmpB cmp) vs. $labelA's linear scan of $stepsA steps ($cmpA cmp)."
+            else -> {
+                val fasterLabel = if (stepsB <= stepsA) labelB else labelA
+                val slowerLabel = if (stepsB <= stepsA) labelA else labelB
+                val fasterSteps = minOf(stepsA, stepsB)
+                val slowerSteps = maxOf(stepsA, stepsB)
+                val fasterCmp = if (stepsB <= stepsA) cmpB else cmpA
+                val slowerCmp = if (stepsB <= stepsA) cmpA else cmpB
+                "$fasterLabel outperformed $slowerLabel on $presetName data ($fasterSteps vs. $slowerSteps steps; $fasterCmp vs. $slowerCmp comparisons) due to lower asymptotic work."
+            }
+        }
+    }
+}
 
 /**
  * Registry providing standardized race matchups and shared-dataset frame generation.
@@ -91,7 +144,35 @@ object RaceAlgorithmCatalog {
             category = SandboxCategory.SPATIAL_GRID_GRAPH,
             algorithmA = AlgorithmId.GRAPH_BFS_DFS,
             algorithmB = AlgorithmId.DIJKSTRA_ASTAR,
-            description = "Unweighted Wavefront vs Cost-Directed Search"
+            description = "Unweighted Wavefront vs Cost-Directed Search",
+            labelA = "BFS",
+            labelB = "A* Search",
+            useDfsA = false,
+            useAStarB = true
+        ),
+        RaceMatchup(
+            id = "dijkstra_vs_astar",
+            title = "Dijkstra vs A*",
+            category = SandboxCategory.SPATIAL_GRID_GRAPH,
+            algorithmA = AlgorithmId.DIJKSTRA_ASTAR,
+            algorithmB = AlgorithmId.DIJKSTRA_ASTAR,
+            description = "Uniform Cost Wavefront vs Manhattan Heuristic Guidance",
+            labelA = "Dijkstra",
+            labelB = "A* Search",
+            useAStarA = false,
+            useAStarB = true
+        ),
+        RaceMatchup(
+            id = "bfs_vs_dfs",
+            title = "BFS vs DFS",
+            category = SandboxCategory.SPATIAL_GRID_GRAPH,
+            algorithmA = AlgorithmId.GRAPH_BFS_DFS,
+            algorithmB = AlgorithmId.GRAPH_BFS_DFS,
+            description = "Queue Layer Wavefront vs Stack Deep Plunge",
+            labelA = "BFS (Queue)",
+            labelB = "DFS (Stack)",
+            useDfsA = false,
+            useDfsB = true
         )
     )
 
@@ -104,34 +185,32 @@ object RaceAlgorithmCatalog {
     }
 
     /**
-     * Generates synchronized frame sequences for two competing algorithms from an identical seeded input dataset.
+     * Variant-aware matchup frame generator (WP-79).
      */
     fun generateMatchupFrames(
-        algorithmA: AlgorithmId,
-        algorithmB: AlgorithmId,
-        category: SandboxCategory,
+        matchup: RaceMatchup,
+        inputPreset: InputPreset = matchup.defaultPreset,
         seed: Long = 42L,
         arraySize: Int = 10
     ): Pair<ImmutableList<AlgorithmFrame>, ImmutableList<AlgorithmFrame>> {
-        return when (category) {
+        return when (matchup.category) {
             SandboxCategory.ARRAY_POINTER -> {
-                // Ensure identical initial array state for unbiased comparison
                 val sharedInitialState = InputPresetGenerator.generateInitialState(
-                    preset = InputPreset.RANDOM,
+                    preset = inputPreset,
                     size = arraySize,
                     seed = seed
                 )
-                val framesA = generateArrayFrames(algorithmA, sharedInitialState)
-                val framesB = generateArrayFrames(algorithmB, sharedInitialState)
+                val framesA = generateArrayFrames(matchup.algorithmA, sharedInitialState)
+                val framesB = generateArrayFrames(matchup.algorithmB, sharedInitialState)
                 Pair(framesA, framesB)
             }
             SandboxCategory.LINKED_STACK_QUEUE -> {
                 val sharedListState = InputPresetGenerator.generateLinkedListState(
                     listOf(10, 25, 40, 55, 70, 85),
-                    cycleEntryIndex = if (algorithmB == AlgorithmId.FLOYD_CYCLE) 2 else null
+                    cycleEntryIndex = if (matchup.algorithmB == AlgorithmId.FLOYD_CYCLE) 2 else null
                 )
-                val framesA = generateLinkedFrames(algorithmA, sharedListState)
-                val framesB = generateLinkedFrames(algorithmB, sharedListState)
+                val framesA = generateLinkedFrames(matchup.algorithmA, sharedListState)
+                val framesB = generateLinkedFrames(matchup.algorithmB, sharedListState)
                 Pair(framesA, framesB)
             }
             SandboxCategory.HIERARCHICAL_TREE -> {
@@ -142,18 +221,49 @@ object RaceAlgorithmCatalog {
             }
             SandboxCategory.SPATIAL_GRID_GRAPH -> {
                 val sharedGridState = GraphLayoutEngine.layoutGrid(
-                    rows = 4,
-                    cols = 4,
-                    obstacles = setOf(Pair(1, 1), Pair(2, 2))
+                    rows = 5,
+                    cols = 5,
+                    obstacles = setOf(Pair(1, 1), Pair(1, 2), Pair(2, 2), Pair(3, 1))
                 )
-                val framesA = GraphBfsDfsGenerator(useDfs = false).generateFrames(sharedGridState)
-                val framesB = DijkstraAStarGenerator(useAStar = true).generateFrames(sharedGridState)
+                val framesA = when (matchup.algorithmA) {
+                    AlgorithmId.DIJKSTRA_ASTAR -> DijkstraAStarGenerator(useAStar = matchup.useAStarA).generateFrames(sharedGridState)
+                    else -> GraphBfsDfsGenerator(useDfs = matchup.useDfsA).generateFrames(sharedGridState)
+                }
+                val framesB = when (matchup.algorithmB) {
+                    AlgorithmId.DIJKSTRA_ASTAR -> DijkstraAStarGenerator(useAStar = matchup.useAStarB).generateFrames(sharedGridState)
+                    else -> GraphBfsDfsGenerator(useDfs = matchup.useDfsB).generateFrames(sharedGridState)
+                }
                 Pair(framesA, framesB)
             }
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
+    /**
+     * Backward-compatible 5-arg overload generating synchronized frame sequences from an identical seeded dataset.
+     */
+    fun generateMatchupFrames(
+        algorithmA: AlgorithmId,
+        algorithmB: AlgorithmId,
+        category: SandboxCategory,
+        seed: Long = 42L,
+        arraySize: Int = 10
+    ): Pair<ImmutableList<AlgorithmFrame>, ImmutableList<AlgorithmFrame>> {
+        val synthetic = RaceMatchup(
+            id = "custom_${algorithmA.id}_vs_${algorithmB.id}",
+            title = "${algorithmA.title} vs ${algorithmB.title}",
+            category = category,
+            algorithmA = algorithmA,
+            algorithmB = algorithmB,
+            description = ""
+        )
+        return generateMatchupFrames(
+            matchup = synthetic,
+            inputPreset = InputPreset.RANDOM,
+            seed = seed,
+            arraySize = arraySize
+        )
+    }
+
     private fun generateArrayFrames(
         algorithmId: AlgorithmId,
         initialState: VisualStructureState.ArrayState
@@ -171,7 +281,6 @@ object RaceAlgorithmCatalog {
         return generator.generateFrames(initialState)
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun generateLinkedFrames(
         algorithmId: AlgorithmId,
         initialState: VisualStructureState.LinkedNodeState

@@ -2,10 +2,12 @@ package com.unravel.feature.racemode
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.engine.RaceAlgorithmCatalog
+import com.unravel.feature.racemode.engine.RaceDivergenceSummarizer
 import com.unravel.feature.racemode.model.RaceModeIntent
 import com.unravel.feature.racemode.model.RaceModeUiState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -56,17 +58,18 @@ class RaceModeViewModel(
             is RaceModeIntent.SelectMatchup -> loadMatchup(intent.matchupId)
             is RaceModeIntent.SelectPair -> selectCustomPair(intent.algorithmA, intent.algorithmB)
             is RaceModeIntent.SelectCategory -> selectCategory(intent.category)
+            is RaceModeIntent.SelectInputPreset -> selectInputPreset(intent.preset)
             is RaceModeIntent.SetSpeed -> setSpeed(intent.speed)
         }
     }
 
-    private fun loadMatchup(matchupId: String) {
+    private fun loadMatchup(matchupId: String, overridePreset: InputPreset? = null) {
         pause()
         val matchup = RaceAlgorithmCatalog.getMatchupById(matchupId)
+        val preset = overridePreset ?: matchup.defaultPreset
         val (framesA, framesB) = RaceAlgorithmCatalog.generateMatchupFrames(
-            algorithmA = matchup.algorithmA,
-            algorithmB = matchup.algorithmB,
-            category = matchup.category
+            matchup = matchup,
+            inputPreset = preset
         )
 
         _uiState.update { state ->
@@ -82,20 +85,29 @@ class RaceModeViewModel(
                 selectedMatchupId = matchup.id,
                 algorithmA = matchup.algorithmA,
                 algorithmB = matchup.algorithmB,
+                labelA = matchup.labelA,
+                labelB = matchup.labelB,
+                inputPreset = preset,
                 framesA = framesA,
                 framesB = framesB,
                 stepIndexA = 0,
                 stepIndexB = 0,
                 isPlaying = false,
                 winnerAlgorithmId = null,
+                winnerLabel = null,
                 comparisonDelta = cmpA - cmpB,
                 mutationDelta = mutA - mutB,
                 isDiverged = abs(cmpA - cmpB) >= state.divergenceThreshold,
                 isFinishedA = false,
                 isFinishedB = false,
-                isRaceFinished = false
+                isRaceFinished = false,
+                divergenceSummary = null
             )
         }
+    }
+
+    private fun selectInputPreset(preset: InputPreset) {
+        loadMatchup(_uiState.value.selectedMatchupId, overridePreset = preset)
     }
 
     private fun selectCustomPair(algorithmA: AlgorithmId, algorithmB: AlgorithmId) {
@@ -119,18 +131,22 @@ class RaceModeViewModel(
                 category = category,
                 algorithmA = algorithmA,
                 algorithmB = algorithmB,
+                labelA = algorithmA.title,
+                labelB = algorithmB.title,
                 framesA = framesA,
                 framesB = framesB,
                 stepIndexA = 0,
                 stepIndexB = 0,
                 isPlaying = false,
                 winnerAlgorithmId = null,
+                winnerLabel = null,
                 comparisonDelta = cmpA - cmpB,
                 mutationDelta = mutA - mutB,
                 isDiverged = abs(cmpA - cmpB) >= state.divergenceThreshold,
                 isFinishedA = false,
                 isFinishedB = false,
-                isRaceFinished = false
+                isRaceFinished = false,
+                divergenceSummary = null
             )
         }
     }
@@ -193,16 +209,21 @@ class RaceModeViewModel(
 
             // Evaluate winner on the first completion transition
             var winner = state.winnerAlgorithmId
+            var winnerLabel = state.winnerLabel
             if (winner == null) {
                 if (isDoneA && !isDoneB) {
                     winner = state.algorithmA
+                    winnerLabel = state.labelA
                 } else if (isDoneB && !isDoneA) {
                     winner = state.algorithmB
+                    winnerLabel = state.labelB
                 } else if (bothDone) {
-                    winner = if (state.totalStepsA <= state.totalStepsB) {
-                        state.algorithmA
+                    if (state.totalStepsA <= state.totalStepsB) {
+                        winner = state.algorithmA
+                        winnerLabel = state.labelA
                     } else {
-                        state.algorithmB
+                        winner = state.algorithmB
+                        winnerLabel = state.labelB
                     }
                 }
             }
@@ -219,6 +240,21 @@ class RaceModeViewModel(
             val mutDelta = mutA - mutB
             val isDiverged = abs(cmpDelta) >= state.divergenceThreshold
 
+            val summary = if (bothDone) {
+                RaceDivergenceSummarizer.summarize(
+                    matchupId = state.selectedMatchupId,
+                    labelA = state.labelA,
+                    labelB = state.labelB,
+                    stepsA = state.totalStepsA,
+                    stepsB = state.totalStepsB,
+                    cmpA = cmpA,
+                    cmpB = cmpB,
+                    inputPreset = state.inputPreset
+                )
+            } else {
+                state.divergenceSummary
+            }
+
             if (bothDone) {
                 shouldContinue = false
             }
@@ -227,13 +263,15 @@ class RaceModeViewModel(
                 stepIndexA = nextA,
                 stepIndexB = nextB,
                 winnerAlgorithmId = winner,
+                winnerLabel = winnerLabel,
                 comparisonDelta = cmpDelta,
                 mutationDelta = mutDelta,
                 isDiverged = isDiverged,
                 isFinishedA = isDoneA,
                 isFinishedB = isDoneB,
                 isRaceFinished = bothDone,
-                isPlaying = if (bothDone) false else state.isPlaying
+                isPlaying = if (bothDone) false else state.isPlaying,
+                divergenceSummary = summary
             )
         }
 
@@ -285,12 +323,14 @@ class RaceModeViewModel(
                 stepIndexB = 0,
                 isPlaying = false,
                 winnerAlgorithmId = null,
+                winnerLabel = null,
                 comparisonDelta = cmpA - cmpB,
                 mutationDelta = mutA - mutB,
                 isDiverged = abs(cmpA - cmpB) >= state.divergenceThreshold,
                 isFinishedA = false,
                 isFinishedB = false,
-                isRaceFinished = false
+                isRaceFinished = false,
+                divergenceSummary = null
             )
         }
     }

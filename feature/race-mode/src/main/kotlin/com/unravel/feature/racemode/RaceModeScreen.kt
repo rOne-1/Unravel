@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.engine.RaceAlgorithmCatalog
@@ -103,10 +104,12 @@ fun RaceModeScreen(
             RaceModeTopBar(
                 category = uiState.category,
                 selectedMatchupId = uiState.selectedMatchupId,
+                inputPreset = uiState.inputPreset,
                 isDiverged = uiState.isDiverged,
                 isRaceFinished = uiState.isRaceFinished,
                 onCategorySelected = { onIntent(RaceModeIntent.SelectCategory(it)) },
                 onMatchupSelected = { onIntent(RaceModeIntent.SelectMatchup(it)) },
+                onPresetSelected = { onIntent(RaceModeIntent.SelectInputPreset(it)) },
                 onNavigateBack = onNavigateBack,
                 isLandscape = isLandscape,
                 topPadding = statusBarPadding.calculateTopPadding(),
@@ -124,6 +127,39 @@ fun RaceModeScreen(
                     uiState = uiState,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+
+            // 2b. Causal Divergence Summary Banner on Race Completion (WP-79)
+            val summary = uiState.divergenceSummary
+            if (uiState.isRaceFinished && !summary.isNullOrBlank()) {
+                val summaryShape = RoundedCornerShape(12.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(summaryShape)
+                        .background(colors.surfaceGlass)
+                        .border(1.dp, colors.neonMint, summaryShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "CAUSAL DIVERGENCE SUMMARY",
+                        style = typography.hudMicroLabel.copy(
+                            color = colors.neonMint,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.8.sp
+                        )
+                    )
+                    Text(
+                        text = summary,
+                        style = typography.hudMicroLabel.copy(
+                            color = colors.textPrimary,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
             }
 
             // 3. Floating Frosted Glass Playback Controls Dock
@@ -159,10 +195,12 @@ fun RaceModeScreen(
 private fun RaceModeTopBar(
     category: SandboxCategory,
     selectedMatchupId: String,
+    inputPreset: InputPreset,
     isDiverged: Boolean,
     isRaceFinished: Boolean,
     onCategorySelected: (SandboxCategory) -> Unit,
     onMatchupSelected: (String) -> Unit,
+    onPresetSelected: (InputPreset) -> Unit,
     onNavigateBack: () -> Unit,
     isLandscape: Boolean,
     topPadding: androidx.compose.ui.unit.Dp,
@@ -376,6 +414,51 @@ private fun RaceModeTopBar(
                                 color = textColor,
                                 fontWeight = if (isMatchupSelected) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Row 4: Dataset Preset Pills for Sorting & Arrays (Random / Nearly Sorted / Reversed)
+        if (category == SandboxCategory.ARRAY_POINTER) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val presets = listOf(
+                    InputPreset.RANDOM to "Random",
+                    InputPreset.NEARLY_SORTED to "Nearly Sorted",
+                    InputPreset.REVERSED to "Reversed"
+                )
+                for ((preset, label) in presets) {
+                    val selected = preset == inputPreset
+                    val shape = RoundedCornerShape(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(if (selected) colors.neonMint.copy(alpha = 0.2f) else colors.canvasVoid)
+                            .border(
+                                1.dp,
+                                if (selected) colors.neonMint else colors.surfaceGlassBorder,
+                                shape
+                            )
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) { onPresetSelected(preset) }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = typography.hudMicroLabel.copy(
+                                color = if (selected) colors.neonMint else colors.textTelemetry,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 9.5.sp
                             )
                         )
                     }

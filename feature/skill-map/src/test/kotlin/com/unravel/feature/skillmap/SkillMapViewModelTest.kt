@@ -201,4 +201,58 @@ class SkillMapViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    @DisplayName("WP-78: TINKERED parent unlocks downstream child nodes and populates human badges + taglines")
+    fun testTinkeredUnlocksDownstreamAndPopulatesHumanCards() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val dao = FakeSkillNodeDao()
+        val repo = FakeSessionRepository(ActiveSessionPreferences(hasCompletedOnboarding = true))
+        val viewModel = SkillMapViewModel(dao, repo, testDispatcher)
+        advanceUntilIdle()
+
+        val initialState = viewModel.uiState.value
+        assertTrue(initialState.nodes.all { it.humanBadge.isNotBlank() && !it.humanBadge.contains("ARRAY_POINTER") })
+        assertTrue(initialState.nodes.all { it.tagline.isNotBlank() })
+
+        // Mark two_pointers as TINKERED -> sliding_window and binary_search unlock
+        viewModel.processIntent(SkillMapIntent.UpdateMasteryState("two_pointers", MasteryState.TINKERED))
+        advanceUntilIdle()
+
+        val updated = viewModel.uiState.value
+        assertTrue(updated.nodes.first { it.id == "sliding_window" }.isUnlocked)
+        assertTrue(updated.nodes.first { it.id == "binary_search" }.isUnlocked)
+    }
+
+    @Test
+    @DisplayName("WP-78: Free Explore unlocks all 14 nodes reversibly and locked node tap surfaces prerequisite toast")
+    fun testFreeExploreReversibleAndLockedNodeToast() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val dao = FakeSkillNodeDao()
+        val repo = FakeSessionRepository(ActiveSessionPreferences(hasCompletedOnboarding = true))
+        val viewModel = SkillMapViewModel(dao, repo, testDispatcher)
+        advanceUntilIdle()
+
+        val naturalUnlocked = viewModel.uiState.value.unlockedCount
+        assertTrue(naturalUnlocked < 14, "Fresh map must have locked nodes")
+
+        // Tap locked node -> surfaces prerequisite toast + coral spline pulse
+        val lockedNode = viewModel.uiState.value.nodes.first { !it.isUnlocked }
+        viewModel.processIntent(SkillMapIntent.SelectNode(lockedNode.id))
+        val toast = viewModel.uiState.value.lockedNodeToast
+        assertNotNull(toast, "Tapping a locked node must surface a prerequisite toast")
+        assertEquals(lockedNode.id, toast?.lockedNodeId)
+        assertEquals(lockedNode.id, viewModel.uiState.value.pulsingLockedNodeId)
+
+        // Toggle Free Explore ON -> all 14 nodes unlocked, toast cleared
+        viewModel.processIntent(SkillMapIntent.ToggleFreeExploration(true))
+        advanceUntilIdle()
+        assertEquals(14, viewModel.uiState.value.unlockedCount)
+        assertNull(viewModel.uiState.value.lockedNodeToast)
+
+        // Toggle Free Explore OFF -> reverts cleanly to natural unlocked count
+        viewModel.processIntent(SkillMapIntent.ToggleFreeExploration(false))
+        advanceUntilIdle()
+        assertEquals(naturalUnlocked, viewModel.uiState.value.unlockedCount)
+    }
 }

@@ -118,7 +118,8 @@ fun UnravelNavHost(
                         override fun <T : ViewModel> create(modelClass: Class<T>): T {
                             return SandboxViewModel(
                                 initialAlgorithmId = algorithmIdEnum,
-                                sessionRepository = effectiveSessionRepo
+                                sessionRepository = effectiveSessionRepo,
+                                skillNodeDao = effectiveDao
                             ) as T
                         }
                     }

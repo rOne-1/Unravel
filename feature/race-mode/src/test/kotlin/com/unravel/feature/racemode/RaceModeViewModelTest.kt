@@ -1,6 +1,7 @@
 package com.unravel.feature.racemode
 
 import app.cash.turbine.test
+import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.model.RaceModeIntent
@@ -177,5 +178,50 @@ class RaceModeViewModelTest {
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    @DisplayName("WP-79: Dijkstra vs A* and BFS vs DFS variant matchups run deterministically and emit causal divergence summaries")
+    fun testVariantGraphMatchupsAndDivergenceSummary() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = RaceModeViewModel(dispatcher = testDispatcher)
+
+        for (matchupId in listOf("dijkstra_vs_astar", "bfs_vs_dfs")) {
+            viewModel.onIntent(RaceModeIntent.SelectMatchup(matchupId))
+            val loaded = viewModel.uiState.value
+            assertTrue(loaded.totalStepsA > 1, "$matchupId Pane A must have frames")
+            assertTrue(loaded.totalStepsB > 1, "$matchupId Pane B must have frames")
+            assertTrue(loaded.labelA != loaded.labelB, "$matchupId must show distinct variant labels")
+
+            // Step to race completion
+            val maxSteps = maxOf(loaded.totalStepsA, loaded.totalStepsB) + 2
+            repeat(maxSteps) {
+                if (!viewModel.uiState.value.isRaceFinished) {
+                    viewModel.onIntent(RaceModeIntent.StepForward)
+                }
+            }
+
+            val finished = viewModel.uiState.value
+            assertTrue(finished.isRaceFinished, "$matchupId must reach completion")
+            assertTrue(!finished.divergenceSummary.isNullOrBlank(), "$matchupId must emit non-blank causal divergence summary")
+        }
+    }
+
+    @Test
+    @DisplayName("WP-79: Switching sorting presets (Nearly Sorted, Reversed) regenerates deterministic race frames")
+    fun testSortingInputPresetsRegenerateRace() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = RaceModeViewModel(dispatcher = testDispatcher)
+        viewModel.onIntent(RaceModeIntent.SelectMatchup("insertion_vs_merge"))
+
+        viewModel.onIntent(RaceModeIntent.SelectInputPreset(InputPreset.NEARLY_SORTED))
+        val nearlySorted = viewModel.uiState.value
+        assertEquals(InputPreset.NEARLY_SORTED, nearlySorted.inputPreset)
+        assertTrue(nearlySorted.totalStepsA > 0 && nearlySorted.totalStepsB > 0)
+
+        viewModel.onIntent(RaceModeIntent.SelectInputPreset(InputPreset.REVERSED))
+        val reversed = viewModel.uiState.value
+        assertEquals(InputPreset.REVERSED, reversed.inputPreset)
+        assertTrue(reversed.totalStepsA > nearlySorted.totalStepsA, "Insertion Sort on Reversed input must take more steps than Nearly Sorted")
     }
 }

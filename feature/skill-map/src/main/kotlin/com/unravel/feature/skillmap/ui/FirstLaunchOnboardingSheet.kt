@@ -1,0 +1,430 @@
+package com.unravel.feature.skillmap.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.theme.UnravelTheme
+
+/**
+ * Pure descriptor for each slide of [FirstLaunchOnboardingSheet] (WP-77 / DEFECT-BETA-004).
+ */
+data class OnboardingSlideSpec(
+    val index: Int,
+    val eyebrow: String,
+    val title: String,
+    val body: String
+)
+
+object OnboardingSlides {
+    val ALL: List<OnboardingSlideSpec> = listOf(
+        OnboardingSlideSpec(
+            index = 0,
+            eyebrow = "01 · VISUAL INTUITION",
+            title = "Untangle Algorithms Visually",
+            body = "Every algorithm in Unravel runs as a deterministic step-by-step ribbon. Scrub through decisions, inspect live variables, and see why each move happens."
+        ),
+        OnboardingSlideSpec(
+            index = 1,
+            eyebrow = "02 · ACTIVE MASTERY",
+            title = "Three Modes of Mastery",
+            body = "LEARN watches & scrubs with live Why explanations · BUILD reshapes inputs & stress-tests worst cases · PREDICT lets you make the algorithm's next decision yourself."
+        ),
+        OnboardingSlideSpec(
+            index = 2,
+            eyebrow = "03 · START HERE",
+            title = "Start at Cluster 01 · Two Pointers",
+            body = "Follow the guided DAG from Arrays through Trees and Pathfinding, or unlock all 14 algorithms immediately to explore freely."
+        )
+    )
+}
+
+/**
+ * 3-Slide Interactive First-Launch Onboarding Sheet (WP-77 / DEFECT-BETA-004).
+ * Auto-launches when `hasCompletedOnboarding == false`, and can be re-opened via `[?]` in the Skill Map HUD.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FirstLaunchOnboardingSheet(
+    onBeginFirstConcept: () -> Unit,
+    onUnlockAllAndExplore: () -> Unit,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var currentSlide by remember { mutableIntStateOf(0) }
+    val slides = OnboardingSlides.ALL
+    val slide = slides[currentSlide]
+
+    ModalBottomSheet(
+        onDismissRequest = onSkip,
+        sheetState = sheetState,
+        containerColor = colors.canvasVoid,
+        contentColor = colors.textPrimary,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Top bar: Eyebrow + Skip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = slide.eyebrow,
+                    style = typography.hudMicroLabel.copy(
+                        color = colors.neonMint,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                )
+                Text(
+                    text = "SKIP",
+                    style = typography.hudMicroLabel.copy(
+                        color = colors.textTelemetry,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSkip() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            // Visual Header per Slide
+            when (currentSlide) {
+                0 -> SplitRibbonVisualCard(
+                    violet = colors.electricVioletBright,
+                    mint = colors.neonMint,
+                    coral = colors.coralFlame,
+                    surface = colors.surfaceGlass,
+                    border = colors.surfaceGlassBorder
+                )
+                1 -> ThreeModesVisualCard()
+                else -> ClusterZeroOnePreviewCard()
+            }
+
+            // Title & Description
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = slide.title,
+                    style = typography.titleMedium.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                )
+                Text(
+                    text = slide.body,
+                    style = typography.bodyMedium.copy(
+                        color = colors.textTelemetry,
+                        lineHeight = 20.sp
+                    )
+                )
+            }
+
+            // Slide Indicator Dots
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                slides.forEachIndexed { idx, _ ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(if (idx == currentSlide) 10.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (idx == currentSlide) colors.neonMint else colors.structuralSlateMuted
+                            )
+                            .clickable { currentSlide = idx }
+                    )
+                }
+            }
+
+            // Action Footer
+            if (currentSlide < slides.lastIndex) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (currentSlide > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(0.4f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceGlass)
+                                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                                .clickable { currentSlide -= 1 }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "← Back",
+                                style = typography.hudMicroLabel.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.electricVioletBright)
+                            .clickable { currentSlide += 1 }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Next →",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.neonMint)
+                            .clickable { onBeginFirstConcept() }
+                            .padding(vertical = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Begin First Concept →",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.canvasVoid,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceGlass)
+                            .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
+                            .clickable { onUnlockAllAndExplore() }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "🔓 Unlock All Nodes (Free Explore)",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun SplitRibbonVisualCard(
+    violet: Color,
+    mint: Color,
+    coral: Color,
+    surface: Color,
+    border: Color
+) {
+    val path1 = remember { Path() }
+    val path2 = remember { Path() }
+    val path3 = remember { Path() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(surface)
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+            val w = size.width
+            val h = size.height
+            val midY = h * 0.5f
+
+            path1.reset()
+            path1.moveTo(w * 0.08f, midY - 14f)
+            path1.cubicTo(w * 0.32f, midY + 28f, w * 0.62f, midY - 26f, w * 0.92f, midY - 16f)
+
+            path2.reset()
+            path2.moveTo(w * 0.08f, midY)
+            path2.cubicTo(w * 0.35f, midY - 24f, w * 0.65f, midY + 24f, w * 0.92f, midY)
+
+            path3.reset()
+            path3.moveTo(w * 0.08f, midY + 14f)
+            path3.cubicTo(w * 0.38f, midY + 18f, w * 0.68f, midY - 18f, w * 0.92f, midY + 16f)
+
+            drawPath(path1, violet, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+            drawPath(path2, mint, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+            drawPath(path3, coral, style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+
+            drawCircle(mint, radius = 6f, center = Offset(w * 0.92f, midY))
+            drawCircle(violet, radius = 5f, center = Offset(w * 0.92f, midY - 16f))
+            drawCircle(coral, radius = 5f, center = Offset(w * 0.92f, midY + 16f))
+        }
+    }
+}
+
+@Composable
+private fun ThreeModesVisualCard() {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ModeSummaryTile(
+            badge = "LEARN",
+            desc = "Scrub steps + Why HUD",
+            accent = colors.electricVioletBright,
+            modifier = Modifier.weight(1f)
+        )
+        ModeSummaryTile(
+            badge = "BUILD",
+            desc = "Edit data & worst cases",
+            accent = colors.neonMint,
+            modifier = Modifier.weight(1f)
+        )
+        ModeSummaryTile(
+            badge = "PREDICT",
+            desc = "Choose the next move",
+            accent = colors.coralFlame,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ModeSummaryTile(
+    badge: String,
+    desc: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceGlass)
+            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = badge,
+            style = typography.hudMicroLabel.copy(
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp
+            )
+        )
+        Text(
+            text = desc,
+            style = typography.hudMicroLabel.copy(
+                color = colors.textPrimary,
+                fontSize = 10.sp
+            )
+        )
+    }
+}
+
+@Composable
+private fun ClusterZeroOnePreviewCard() {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceGlass)
+            .border(1.dp, colors.neonMint.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "CLUSTER 01 · ARRAY · O(n)",
+            style = typography.hudMicroLabel.copy(
+                color = colors.neonMint,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        Text(
+            text = "Two Pointers",
+            style = typography.titleMedium.copy(
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        Text(
+            text = "Converge L & R from both ends to eliminate O(n²) pairs in one linear sweep.",
+            style = typography.hudMicroLabel.copy(
+                color = colors.textTelemetry,
+                fontSize = 11.sp
+            )
+        )
+    }
+}

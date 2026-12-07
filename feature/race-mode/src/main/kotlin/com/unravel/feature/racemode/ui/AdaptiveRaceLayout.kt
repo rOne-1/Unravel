@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -95,17 +96,49 @@ fun AdaptiveRaceLayout(
             winnerAlgorithmId = uiState.winnerAlgorithmId
         )
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        val isWinnerA = if (uiState.winnerLabel != null) {
+            uiState.winnerLabel == uiState.labelA
+        } else {
+            uiState.winnerAlgorithmId == uiState.algorithmA
+        }
+        val isWinnerB = if (uiState.winnerLabel != null) {
+            uiState.winnerLabel == uiState.labelB
+        } else {
+            uiState.winnerAlgorithmId == uiState.algorithmB
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
             if (isLandscape) {
+                // Non-overlapping central delta strip above horizontal panes
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    RealTimeDeltaHud(
+                        comparisonDelta = uiState.comparisonDelta,
+                        mutationDelta = uiState.mutationDelta,
+                        statusText = statusBannerText,
+                        isDiverged = uiState.isDiverged,
+                        isRaceFinished = uiState.isRaceFinished
+                    )
+                }
+
                 // Landscape / Expanded: Left Engine A | Vertical Divider | Right Engine B
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
                     EngineCanvasContainer(
                         algorithmId = uiState.algorithmA,
+                        displayLabel = uiState.labelA,
                         category = uiState.category,
                         frame = uiState.currentFrameA,
                         stepIndex = uiState.stepIndexA,
                         totalSteps = uiState.totalStepsA,
-                        isWinner = uiState.winnerAlgorithmId == uiState.algorithmA,
+                        isWinner = isWinnerA,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -119,62 +152,66 @@ fun AdaptiveRaceLayout(
 
                     EngineCanvasContainer(
                         algorithmId = uiState.algorithmB,
+                        displayLabel = uiState.labelB,
                         category = uiState.category,
                         frame = uiState.currentFrameB,
                         stepIndex = uiState.stepIndexB,
                         totalSteps = uiState.totalStepsB,
-                        isWinner = uiState.winnerAlgorithmId == uiState.algorithmB,
+                        isWinner = isWinnerB,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                     )
                 }
             } else {
-                // Portrait: Top Engine A / Horizontal Divider / Bottom Engine B
-                Column(modifier = Modifier.fillMaxSize()) {
-                    EngineCanvasContainer(
-                        algorithmId = uiState.algorithmA,
-                        category = uiState.category,
-                        frame = uiState.currentFrameA,
-                        stepIndex = uiState.stepIndexA,
-                        totalSteps = uiState.totalStepsA,
-                        isWinner = uiState.winnerAlgorithmId == uiState.algorithmA,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
+                // Portrait: Top Engine A / Non-Occluding Delta Strip + Divider / Bottom Engine B
+                EngineCanvasContainer(
+                    algorithmId = uiState.algorithmA,
+                    displayLabel = uiState.labelA,
+                    category = uiState.category,
+                    frame = uiState.currentFrameA,
+                    stepIndex = uiState.stepIndexA,
+                    totalSteps = uiState.totalStepsA,
+                    isWinner = isWinnerA,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
 
-                    GlassPrismDivider(
-                        orientation = DividerOrientation.HORIZONTAL,
+                GlassPrismDivider(
+                    orientation = DividerOrientation.HORIZONTAL,
+                    isDiverged = uiState.isDiverged,
+                    isRaceFinished = uiState.isRaceFinished
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    RealTimeDeltaHud(
+                        comparisonDelta = uiState.comparisonDelta,
+                        mutationDelta = uiState.mutationDelta,
+                        statusText = statusBannerText,
                         isDiverged = uiState.isDiverged,
                         isRaceFinished = uiState.isRaceFinished
                     )
-
-                    EngineCanvasContainer(
-                        algorithmId = uiState.algorithmB,
-                        category = uiState.category,
-                        frame = uiState.currentFrameB,
-                        stepIndex = uiState.stepIndexB,
-                        totalSteps = uiState.totalStepsB,
-                        isWinner = uiState.winnerAlgorithmId == uiState.algorithmB,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
                 }
-            }
 
-            // Floating Central Delta HUD Badges
-            RealTimeDeltaHud(
-                comparisonDelta = uiState.comparisonDelta,
-                mutationDelta = uiState.mutationDelta,
-                statusText = statusBannerText,
-                isDiverged = uiState.isDiverged,
-                isRaceFinished = uiState.isRaceFinished,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(8.dp)
-            )
+                EngineCanvasContainer(
+                    algorithmId = uiState.algorithmB,
+                    displayLabel = uiState.labelB,
+                    category = uiState.category,
+                    frame = uiState.currentFrameB,
+                    stepIndex = uiState.stepIndexB,
+                    totalSteps = uiState.totalStepsB,
+                    isWinner = isWinnerB,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -185,6 +222,7 @@ fun AdaptiveRaceLayout(
 @Composable
 private fun EngineCanvasContainer(
     algorithmId: AlgorithmId,
+    displayLabel: String,
     category: SandboxCategory,
     frame: AlgorithmFrame?,
     stepIndex: Int,
@@ -212,119 +250,115 @@ private fun EngineCanvasContainer(
         Modifier
     }
 
-    Box(
+    val stepText = (stepIndex + 1).toString().padStart(3, '0')
+    val totalText = maxOf(1, totalSteps).toString().padStart(3, '0')
+    val comparisons = frame?.metrics?.comparisons ?: 0
+    val mutations = frame?.metrics?.mutations ?: 0
+
+    Column(
         modifier = modifier
             .background(colors.canvasVoid)
             .then(winnerBorderModifier)
     ) {
-        // 1. Render Underlying Domain Canvas
+        // 1. Non-overlapping Pane Header (0px occlusion of rendered canvas geometry)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = displayLabel.uppercase(),
+                        style = typography.titleMedium.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    )
+
+                    if (isWinner) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.neonMint)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "WINNER 🏆",
+                                style = typography.hudMicroLabel.copy(
+                                    color = colors.canvasVoid,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "${algorithmId.timeComplexityBest} · ${algorithmId.spaceComplexity}",
+                    style = typography.hudMicroLabel.copy(
+                        color = colors.textTelemetry,
+                        fontSize = 9.5.sp
+                    )
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.structuralSlateMuted)
+                        .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "STEP $stepText/$totalText",
+                        style = typography.hudMicroLabel.copy(
+                            color = colors.neonMint,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "CMP: $comparisons",
+                        style = typography.hudMicroLabel.copy(
+                            color = colors.textTelemetry,
+                            fontSize = 9.5.sp
+                        )
+                    )
+                    Text(
+                        text = "MUT: $mutations",
+                        style = typography.hudMicroLabel.copy(
+                            color = colors.textTelemetry,
+                            fontSize = 9.5.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Safe Interactive Domain Canvas taking remaining height
         AlgorithmCanvasRenderer(
             category = category,
             frame = frame,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
         )
-
-        // 2. Engine Title & Complexity Badge (Top-Left)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = algorithmId.title.uppercase(),
-                    style = typography.titleMedium.copy(
-                        color = colors.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                )
-
-                if (isWinner) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.neonMint)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "WINNER 🏆",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.canvasVoid,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = "${algorithmId.timeComplexityBest} · ${algorithmId.spaceComplexity}",
-                style = typography.hudMicroLabel.copy(
-                    color = colors.textTelemetry,
-                    fontSize = 10.sp
-                )
-            )
-        }
-
-        // 3. Step Counter & Operation Telemetry HUD (Top-Right)
-        val stepText = (stepIndex + 1).toString().padStart(3, '0')
-        val totalText = maxOf(1, totalSteps).toString().padStart(3, '0')
-
-        val comparisons = frame?.metrics?.comparisons ?: 0
-        val mutations = frame?.metrics?.mutations ?: 0
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.structuralSlateMuted)
-                    .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "STEP $stepText/$totalText",
-                    style = typography.hudMicroLabel.copy(
-                        color = colors.neonMint,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "CMP: $comparisons",
-                    style = typography.hudMicroLabel.copy(
-                        color = colors.textTelemetry,
-                        fontSize = 10.sp
-                    )
-                )
-                Text(
-                    text = "MUT: $mutations",
-                    style = typography.hudMicroLabel.copy(
-                        color = colors.textTelemetry,
-                        fontSize = 10.sp
-                    )
-                )
-            }
-        }
     }
 }
 
 /**
- * Dispatches frame visual structures to the correct canvas renderer.
+ * Dispatches frame visual structures to the correct canvas renderer with safe viewport padding.
  */
 @Composable
 private fun AlgorithmCanvasRenderer(
@@ -332,19 +366,36 @@ private fun AlgorithmCanvasRenderer(
     frame: AlgorithmFrame?,
     modifier: Modifier = Modifier
 ) {
+    val safePadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
     val structure = frame?.structureState
     when {
         category == SandboxCategory.ARRAY_POINTER && structure is VisualStructureState.ArrayState -> {
-            ArrayPointerCanvas(arrayState = structure, modifier = modifier)
+            ArrayPointerCanvas(
+                arrayState = structure,
+                contentPadding = safePadding,
+                modifier = modifier
+            )
         }
         category == SandboxCategory.LINKED_STACK_QUEUE && structure is VisualStructureState.LinkedNodeState -> {
-            LinkedNodeCanvas(state = structure, modifier = modifier)
+            LinkedNodeCanvas(
+                state = structure,
+                contentPadding = safePadding,
+                modifier = modifier
+            )
         }
         category == SandboxCategory.HIERARCHICAL_TREE && structure is VisualStructureState.HierarchyTreeState -> {
-            HierarchyTreeCanvas(state = structure, modifier = modifier)
+            HierarchyTreeCanvas(
+                state = structure,
+                contentPadding = safePadding,
+                modifier = modifier
+            )
         }
         category == SandboxCategory.SPATIAL_GRID_GRAPH && structure is VisualStructureState.SpatialGridGraphState -> {
-            SpatialGridGraphCanvas(state = structure, modifier = modifier)
+            SpatialGridGraphCanvas(
+                state = structure,
+                contentPadding = safePadding,
+                modifier = modifier
+            )
         }
         else -> {
             Box(modifier = modifier)

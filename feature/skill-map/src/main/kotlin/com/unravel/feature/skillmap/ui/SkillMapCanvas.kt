@@ -29,8 +29,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates
@@ -50,6 +53,7 @@ private data class NodeDrawModel(
     val cardTopPx: Float,
     val titleLayout: TextLayoutResult,
     val categoryLayout: TextLayoutResult,
+    val taglineLayout: TextLayoutResult?,
     val isSelected: Boolean
 )
 
@@ -145,14 +149,36 @@ fun SkillMapCanvas(
                 else -> colors.textPrimary
             }
 
+            val maxTextWidthPx = ((SkillMapCanvasMath.NODE_WIDTH_DP - 34f) * density.density).toInt().coerceAtLeast(1)
             val titleLayout = textMeasurer.measure(
                 text = node.title,
-                style = typography.labelMedium.copy(color = titleColor)
+                style = typography.labelMedium.copy(color = titleColor),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = maxTextWidthPx)
             )
+            val badgeText = node.humanBadge.ifBlank { node.category.replace('_', ' ').uppercase() }
             val categoryLayout = textMeasurer.measure(
-                text = node.category.uppercase(),
-                style = typography.hudMicroLabel.copy(color = categoryColor)
+                text = badgeText,
+                style = typography.hudMicroLabel.copy(color = categoryColor, fontSize = 9.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = maxTextWidthPx)
             )
+            val taglineLayout = if (node.tagline.isNotBlank()) {
+                textMeasurer.measure(
+                    text = node.tagline,
+                    style = typography.hudMicroLabel.copy(
+                        color = colors.textTelemetry.copy(alpha = if (node.isUnlocked) 0.85f else 0.45f),
+                        fontSize = 8.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    constraints = Constraints(maxWidth = maxTextWidthPx)
+                )
+            } else {
+                null
+            }
 
             NodeDrawModel(
                 node = node,
@@ -161,6 +187,7 @@ fun SkillMapCanvas(
                 cardTopPx = cardTop,
                 titleLayout = titleLayout,
                 categoryLayout = categoryLayout,
+                taglineLayout = taglineLayout,
                 isSelected = node.id == state.selectedNodeId
             )
         }
@@ -169,17 +196,20 @@ fun SkillMapCanvas(
     // Pre-measured Spline visuals outside onDraw
     val splineDrawModels = remember(
         state.nodes,
+        state.pulsingLockedNodeId,
         density,
         colors.neonMint,
+        colors.coralFlame,
         colors.structuralSlate
     ) {
         val nodeMap = state.nodes.associateBy { it.id }
         val splines = mutableListOf<SplineDrawModel>()
 
         for (targetNode in state.nodes) {
+            val isPulsingLocked = targetNode.id == state.pulsingLockedNodeId && !targetNode.isUnlocked
             for (prereqId in targetNode.prerequisiteIds) {
                 val sourceNode = nodeMap[prereqId] ?: continue
-                val isTaut = targetNode.isUnlocked || sourceNode.masteryState == MasteryState.MASTERED
+                val isTaut = targetNode.isUnlocked || sourceNode.masteryState == MasteryState.MASTERED || sourceNode.masteryState == MasteryState.TINKERED
 
                 val sourceCenterPx = Offset(
                     sourceNode.x * density.density,
@@ -197,16 +227,16 @@ fun SkillMapCanvas(
                     density = density.density
                 )
 
-                val strokeColor = if (isTaut) {
-                    colors.neonMint
-                } else {
-                    colors.structuralSlate.copy(alpha = 0.65f)
+                val strokeColor = when {
+                    isPulsingLocked -> colors.coralFlame
+                    isTaut -> colors.neonMint
+                    else -> colors.structuralSlate.copy(alpha = 0.65f)
                 }
 
-                val glowColor = if (isTaut) {
-                    colors.neonMint.copy(alpha = 0.22f)
-                } else {
-                    null
+                val glowColor = when {
+                    isPulsingLocked -> colors.coralFlame.copy(alpha = 0.35f)
+                    isTaut -> colors.neonMint.copy(alpha = 0.22f)
+                    else -> null
                 }
 
                 splines.add(
@@ -214,7 +244,7 @@ fun SkillMapCanvas(
                         geometry = geometry,
                         strokeColor = strokeColor,
                         glowColor = glowColor,
-                        isTaut = isTaut
+                        isTaut = isTaut || isPulsingLocked
                     )
                 )
             }
@@ -452,17 +482,25 @@ fun SkillMapCanvas(
                         )
                     }
 
-                    // 3. Category micro label
+                    // 3. Human category + complexity badge
                     drawText(
                         textLayoutResult = model.categoryLayout,
-                        topLeft = Offset(cardTopLeft.x + 12.dp.toPx(), cardTopLeft.y + 10.dp.toPx())
+                        topLeft = Offset(cardTopLeft.x + 12.dp.toPx(), cardTopLeft.y + 9.dp.toPx())
                     )
 
                     // 4. Algorithm title
                     drawText(
                         textLayoutResult = model.titleLayout,
-                        topLeft = Offset(cardTopLeft.x + 12.dp.toPx(), cardTopLeft.y + 28.dp.toPx())
+                        topLeft = Offset(cardTopLeft.x + 12.dp.toPx(), cardTopLeft.y + 25.dp.toPx())
                     )
+
+                    // 4b. Concise 1-line pedagogical tagline
+                    model.taglineLayout?.let { tagLayout ->
+                        drawText(
+                            textLayoutResult = tagLayout,
+                            topLeft = Offset(cardTopLeft.x + 12.dp.toPx(), cardTopLeft.y + 49.dp.toPx())
+                        )
+                    }
 
                     // 5. Mastery status indicator dot on right edge
                     val statusDotCenter = Offset(
