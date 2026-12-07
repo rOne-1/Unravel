@@ -6,7 +6,10 @@ import com.unravel.core.database.dao.SkillNodeDao
 import com.unravel.core.database.entity.SkillNodeEntity
 import com.unravel.core.database.repository.SessionRepository
 import com.unravel.core.database.seed.CurriculumSeed
+import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
+import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates
+import com.unravel.feature.skillmap.model.LockedNodeToast
 import com.unravel.feature.skillmap.model.MasteryState
 import com.unravel.feature.skillmap.model.SkillMapIntent
 import com.unravel.feature.skillmap.model.SkillMapUiState
@@ -17,13 +20,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * MVI ViewModel for the interactive 2D DAG Skill Map.
  * Queries Room for curriculum nodes, resolves prerequisite unlock dependencies,
- * and monitors Proto DataStore for active session resumption.
+ * monitors Proto DataStore for active session resumption, onboarding, and Free Explore mode.
  */
 class SkillMapViewModel(
     private val skillNodeDao: SkillNodeDao,
@@ -39,9 +43,10 @@ class SkillMapViewModel(
     )
     val uiState: StateFlow<SkillMapUiState> = _uiState.asStateFlow()
 
+    private var hasEvaluatedInitialOnboarding = false
+
     init {
-        observeSkillNodes()
-        observeActiveSession()
+        observeGraphAndSession()
     }
 
     /**
@@ -53,7 +58,13 @@ class SkillMapViewModel(
             SkillMapIntent.ClearSelection -> clearSelection()
             is SkillMapIntent.UpdateMasteryState -> updateMastery(intent.nodeId, intent.masteryState)
             SkillMapIntent.ClearActiveSession -> clearActiveSession()
-            SkillMapIntent.RefreshGraph -> observeSkillNodes()
+            SkillMapIntent.RefreshGraph -> observeGraphAndSession()
+            is SkillMapIntent.ShowOnboarding -> _uiState.update { it.copy(showOnboarding = intent.visible) }
+            is SkillMapIntent.CompleteOnboarding -> completeOnboarding(intent.unlockAllNodes)
+            is SkillMapIntent.ToggleFreeExploration -> toggleFreeExploration(intent.enabled)
+            SkillMapIntent.DismissLockedNodeToast -> _uiState.update {
+                it.copy(lockedNodeToast = null, pulsingLockedNodeId = null)
+            }
         }
     }
 
@@ -62,11 +73,15 @@ class SkillMapViewModel(
      */
     fun onIntent(intent: SkillMapIntent) = processIntent(intent)
 
-    private fun observeSkillNodes() {
+    private fun observeGraphAndSession() {
         viewModelScope.launch(dispatcher) {
-            skillNodeDao.getAllSkillNodes().collect { entities ->
+            combine(
+                skillNodeDao.getAllSkillNodes(),
+                sessionRepository.activeSessionFlow
+            ) { entities, session ->
+                entities to session
+            }.collect { (entities, session) ->
                 val activeEntities = if (entities.isEmpty()) {
-                    // Seed initial curriculum if empty
                     val seeded = CurriculumSeed.INITIAL_SKILL_NODES
                     skillNodeDao.insertSkillNodes(seeded)
                     seeded
@@ -75,20 +90,29 @@ class SkillMapViewModel(
                 }
 
                 val entityMap = activeEntities.associateBy { it.id }
+                val freeExplore = session.freeExplorationUnlocked
 
                 val uiNodes = activeEntities.map { entity ->
-                    val isUnlocked = computeIsUnlocked(entity, entityMap)
+                    val naturalUnlocked = computeNaturalUnlocked(entity, entityMap)
+                    val effectiveUnlocked = freeExplore || naturalUnlocked
 
-                    // Keep DB synchronized with resolved unlock state
-                    if (isUnlocked != entity.isUnlocked) {
+                    // Synchronize natural unlock state back to Room without overwriting with temporary freeExplore
+                    if (naturalUnlocked != entity.isUnlocked) {
                         launch(dispatcher) {
-                            skillNodeDao.updateUnlockedState(entity.id, isUnlocked)
+                            skillNodeDao.updateUnlockedState(entity.id, naturalUnlocked)
                         }
                     }
 
                     val coords = SkillMapLayoutCoordinates.NODE_COORDINATES[entity.id]
                     val x = coords?.first ?: 0f
                     val y = coords?.second ?: 0f
+
+                    val algorithmId = AlgorithmId.entries.firstOrNull {
+                        it.id.equals(entity.id, ignoreCase = true)
+                    }
+                    val blueprint = algorithmId?.let { AlgorithmBlueprintRegistry.getBlueprint(it) }
+                    val humanBadge = formatHumanBadge(entity.category, algorithmId)
+                    val tagline = blueprint?.tagline.orEmpty()
 
                     SkillNodeUiModel(
                         id = entity.id,
@@ -97,31 +121,33 @@ class SkillMapViewModel(
                         clusterIndex = entity.clusterIndex,
                         prerequisiteIds = entity.prerequisiteIds.toImmutableList(),
                         masteryState = entity.masteryState,
-                        isUnlocked = isUnlocked,
+                        isUnlocked = effectiveUnlocked,
                         x = x,
-                        y = y
+                        y = y,
+                        humanBadge = humanBadge,
+                        tagline = tagline,
+                        hasCompletedGuidedLearn = entity.hasCompletedGuidedLearn
                     )
+                }
+
+                val shouldAutoShowOnboarding = if (!hasEvaluatedInitialOnboarding) {
+                    hasEvaluatedInitialOnboarding = true
+                    !session.hasCompletedOnboarding
+                } else {
+                    _uiState.value.showOnboarding && !session.hasCompletedOnboarding
                 }
 
                 _uiState.update { state ->
                     state.copy(
                         nodes = uiNodes.toImmutableList(),
+                        activeSession = session.takeIf { it.algorithmId.isNotBlank() },
                         totalNodes = uiNodes.size,
                         masteredCount = uiNodes.count { it.masteryState == MasteryState.MASTERED },
                         unlockedCount = uiNodes.count { it.isUnlocked },
-                        isLoading = false
-                    )
-                }
-            }
-        }
-    }
-
-    private fun observeActiveSession() {
-        viewModelScope.launch(dispatcher) {
-            sessionRepository.activeSessionFlow.collect { session ->
-                _uiState.update { state ->
-                    state.copy(
-                        activeSession = session.takeIf { it.algorithmId.isNotBlank() }
+                        isLoading = false,
+                        hasCompletedOnboarding = session.hasCompletedOnboarding,
+                        showOnboarding = shouldAutoShowOnboarding,
+                        freeExplorationUnlocked = freeExplore
                     )
                 }
             }
@@ -129,11 +155,55 @@ class SkillMapViewModel(
     }
 
     private fun selectNode(nodeId: String) {
-        _uiState.update { it.copy(selectedNodeId = nodeId) }
+        val nodes = _uiState.value.nodes
+        val node = nodes.find { it.id == nodeId }
+        if (node != null && !node.isUnlocked) {
+            val unmetPrereqId = node.prerequisiteIds.firstOrNull { prereqId ->
+                val prereq = nodes.find { it.id == prereqId }
+                prereq != null && prereq.masteryState == MasteryState.UNEXPLORED && !prereq.hasCompletedGuidedLearn
+            } ?: node.prerequisiteIds.firstOrNull()
+
+            val prereqTitle = unmetPrereqId?.let { id ->
+                nodes.find { it.id == id }?.title
+            } ?: "Cluster 01"
+
+            val toast = if (unmetPrereqId != null) {
+                LockedNodeToast(
+                    lockedNodeId = node.id,
+                    lockedNodeTitle = node.title,
+                    prerequisiteId = unmetPrereqId,
+                    prerequisiteTitle = prereqTitle
+                )
+            } else {
+                null
+            }
+
+            _uiState.update {
+                it.copy(
+                    selectedNodeId = nodeId,
+                    lockedNodeToast = toast,
+                    pulsingLockedNodeId = nodeId
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    selectedNodeId = nodeId,
+                    lockedNodeToast = null,
+                    pulsingLockedNodeId = null
+                )
+            }
+        }
     }
 
     private fun clearSelection() {
-        _uiState.update { it.copy(selectedNodeId = null) }
+        _uiState.update {
+            it.copy(
+                selectedNodeId = null,
+                lockedNodeToast = null,
+                pulsingLockedNodeId = null
+            )
+        }
     }
 
     private fun updateMastery(nodeId: String, masteryState: String) {
@@ -148,12 +218,42 @@ class SkillMapViewModel(
         }
     }
 
+    private fun completeOnboarding(unlockAllNodes: Boolean) {
+        _uiState.update {
+            it.copy(
+                showOnboarding = false,
+                hasCompletedOnboarding = true,
+                freeExplorationUnlocked = if (unlockAllNodes) true else it.freeExplorationUnlocked
+            )
+        }
+        viewModelScope.launch(dispatcher) {
+            sessionRepository.setOnboardingCompleted(true)
+            if (unlockAllNodes) {
+                sessionRepository.setFreeExplorationUnlocked(true)
+            }
+        }
+    }
+
+    private fun toggleFreeExploration(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                freeExplorationUnlocked = enabled,
+                lockedNodeToast = if (enabled) null else it.lockedNodeToast,
+                pulsingLockedNodeId = if (enabled) null else it.pulsingLockedNodeId
+            )
+        }
+        viewModelScope.launch(dispatcher) {
+            sessionRepository.setFreeExplorationUnlocked(enabled)
+        }
+    }
+
     /**
-     * Resolves unlock status:
+     * Resolves natural unlock status (WP-78 / JC-49):
      * - Cluster roots and nodes with empty prerequisites are unlocked on fresh state.
-     * - Downstream nodes unlock when all prerequisites have [MasteryState.MASTERED].
+     * - Downstream nodes unlock when all prerequisites reach either `TINKERED`
+     *   (via guided LEARN completion or tinkering) or `MASTERED`.
      */
-    private fun computeIsUnlocked(
+    private fun computeNaturalUnlocked(
         node: SkillNodeEntity,
         allNodesMap: Map<String, SkillNodeEntity>
     ): Boolean {
@@ -162,7 +262,41 @@ class SkillMapViewModel(
         if (node.id in SkillMapLayoutCoordinates.CLUSTER_ROOT_IDS) return true
 
         return node.prerequisiteIds.all { prereqId ->
-            allNodesMap[prereqId]?.masteryState == MasteryState.MASTERED
+            val prereq = allNodesMap[prereqId]
+            prereq != null && (
+                prereq.masteryState == MasteryState.MASTERED ||
+                    prereq.masteryState == MasteryState.TINKERED ||
+                    prereq.hasCompletedGuidedLearn
+                )
+        }
+    }
+
+    companion object {
+        fun formatHumanBadge(rawCategory: String, algorithmId: AlgorithmId?): String {
+            return when (algorithmId) {
+                AlgorithmId.TWO_POINTERS -> "ARRAY · O(n)"
+                AlgorithmId.SLIDING_WINDOW -> "ARRAY · O(n)"
+                AlgorithmId.BINARY_SEARCH -> "ARRAY · O(log n)"
+                AlgorithmId.BUBBLE_SORT -> "SORT · O(n²)"
+                AlgorithmId.INSERTION_SORT -> "SORT · O(n²)"
+                AlgorithmId.MERGE_SORT -> "SORT · O(n log n)"
+                AlgorithmId.QUICK_SORT -> "SORT · O(n log n)"
+                AlgorithmId.LINKED_LIST_REVERSAL -> "LINKED · O(n)"
+                AlgorithmId.FLOYD_CYCLE -> "LINKED · O(n)"
+                AlgorithmId.STACK_QUEUE_LIFO_FIFO -> "STACK · O(1)"
+                AlgorithmId.BST_OPERATIONS -> "TREE · O(log n)"
+                AlgorithmId.AVL_ROTATIONS -> "TREE · O(log n)"
+                AlgorithmId.GRAPH_BFS_DFS -> "GRAPH · O(V+E)"
+                AlgorithmId.DIJKSTRA_ASTAR -> "GRAPH · PATH"
+                null -> when (rawCategory.uppercase()) {
+                    "ARRAY_POINTER", "ARRAY" -> "ARRAY"
+                    "SORTING", "SORT" -> "SORT"
+                    "HIERARCHICAL_TREE", "TREE" -> "TREE"
+                    "LINKED_STACK_QUEUE", "LINKED", "LINKED_LIST" -> "LINKED"
+                    "SPATIAL_GRID_GRAPH", "GRAPH" -> "GRAPH"
+                    else -> rawCategory.replace('_', ' ').uppercase()
+                }
+            }
         }
     }
 }

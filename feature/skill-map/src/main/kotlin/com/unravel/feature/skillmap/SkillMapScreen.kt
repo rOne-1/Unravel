@@ -46,6 +46,7 @@ import com.unravel.feature.skillmap.model.MasteryState
 import com.unravel.feature.skillmap.model.SkillMapIntent
 import com.unravel.feature.skillmap.model.SkillMapUiState
 import com.unravel.feature.skillmap.model.SkillNodeUiModel
+import com.unravel.feature.skillmap.ui.FirstLaunchOnboardingSheet
 import com.unravel.feature.skillmap.ui.JumpBackInBanner
 import com.unravel.feature.skillmap.ui.SkillMapCanvas
 import com.unravel.feature.skillmap.ui.SkillMapCanvasState
@@ -178,36 +179,66 @@ fun SkillMapScreen(
                         )
                     }
 
-                    // Race Mode Quick-Launch Button
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.structuralSlateMuted)
-                            .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                onNavigateToRaceMode()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
+                    // Right HUD controls: [?] Onboarding Trigger + Race Mode Quick-Launch
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colors.electricVioletDeep.copy(alpha = 0.35f))
+                                .border(1.dp, colors.electricVioletBright, CircleShape)
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) {
+                                    onIntent(SkillMapIntent.ShowOnboarding(true))
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "⚡",
-                                fontSize = 12.sp
-                            )
-                            Text(
-                                text = "RACE MODE",
+                                text = "?",
                                 style = typography.hudMicroLabel.copy(
                                     color = colors.textPrimary,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
                                 )
                             )
+                        }
+
+                        // Race Mode Quick-Launch Button
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.structuralSlateMuted)
+                                .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) {
+                                    onNavigateToRaceMode()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "⚡",
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "RACE MODE",
+                                    style = typography.hudMicroLabel.copy(
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -272,6 +303,22 @@ fun SkillMapScreen(
                     onIntent(SkillMapIntent.ClearActiveSession)
                 },
                 hazeState = hazeState
+            )
+        }
+
+        // 5. 3-Slide Interactive First-Launch Onboarding Sheet (WP-77)
+        if (uiState.showOnboarding) {
+            FirstLaunchOnboardingSheet(
+                onBeginFirstConcept = {
+                    onIntent(SkillMapIntent.CompleteOnboarding(unlockAllNodes = false))
+                    onNavigateToSandbox("two_pointers", false)
+                },
+                onUnlockAllAndExplore = {
+                    onIntent(SkillMapIntent.CompleteOnboarding(unlockAllNodes = true))
+                },
+                onSkip = {
+                    onIntent(SkillMapIntent.CompleteOnboarding(unlockAllNodes = false))
+                }
             )
         }
     }
