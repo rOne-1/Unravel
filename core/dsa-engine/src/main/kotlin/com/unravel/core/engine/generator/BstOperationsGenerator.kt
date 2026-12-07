@@ -199,15 +199,14 @@ class BstOperationsGenerator : AlgorithmGenerator<VisualStructureState.Hierarchy
                             visitedNodeIds = visited.toImmutableSet(),
                             showBalanceMetrics = false
                         ),
-                        activeLineIndex = if (goLeft) 3 else 4,
+                        activeLineIndex = 2,
                         variableWatches = listOf(
                             VariableWatch("op", "insert($value)", SemanticTone.FOCUS_VIOLET),
-                            VariableWatch("node", currNode.value.toString(), SemanticTone.FOCUS_VIOLET),
-                            VariableWatch("branch", dirLabel, SemanticTone.MUTATION_CORAL)
+                            VariableWatch("node", currNode.value.toString(), SemanticTone.FOCUS_VIOLET)
                         ),
                         hapticCue = HapticCue.TICK,
                         expectedUserAction = targetNextId?.let { ExpectedAction.SelectBranch(it.toString()) }
-                            ?: ExpectedAction.KeepAndAdvance,
+                            ?: ExpectedAction.SelectBranch("$currId:$dirLabel"),
                         narrative = StepNarrative(
                             category = StepActionCategory.BRANCH,
                             phaseTitle = "BST INSERT($value) · AT ${currNode.value}",
@@ -412,11 +411,10 @@ class BstOperationsGenerator : AlgorithmGenerator<VisualStructureState.Hierarchy
                     visitedNodeIds = searchVisited.toImmutableSet(),
                     showBalanceMetrics = false
                 ),
-                activeLineIndex = if (goLeft) 4 else 5,
+                activeLineIndex = 2,
                 variableWatches = listOf(
                     VariableWatch("op", "search($searchTarget)", SemanticTone.FOCUS_VIOLET),
-                    VariableWatch("current", curr.value.toString(), SemanticTone.FOCUS_VIOLET),
-                    VariableWatch("branch", dir, SemanticTone.MUTATION_CORAL)
+                    VariableWatch("current", curr.value.toString(), SemanticTone.FOCUS_VIOLET)
                 ),
                 hapticCue = HapticCue.TICK,
                 expectedUserAction = nextId?.let { ExpectedAction.SelectBranch(it.toString()) },
@@ -425,7 +423,7 @@ class BstOperationsGenerator : AlgorithmGenerator<VisualStructureState.Hierarchy
                     phaseTitle = "BST SEARCH($searchTarget) · AT ${curr.value}",
                     headline = "$searchTarget $opSym ${curr.value} -> Go $dir",
                     causalReason = "Because $searchTarget $opSym ${curr.value}, the entire ${if (goLeft) "right" else "left"} subtree is eliminated.",
-                    challengePrompt = nextId?.let { "Searching for $searchTarget at node ${curr.value}. Select the $dir child." },
+                    challengePrompt = nextId?.let { "Searching for $searchTarget at node ${curr.value}. Which branch preserves Left < Node < Right?" },
                     challengeWrongHint = nextId?.let { "$searchTarget $opSym ${curr.value}, so branch $dir." },
                     canvasCallouts = persistentListOf(
                         CanvasCallout("$searchTarget $opSym ${curr.value}", CalloutAnchor.NodeId(currId.toString()), SemanticTone.FOCUS_VIOLET)

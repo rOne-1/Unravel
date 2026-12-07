@@ -127,11 +127,10 @@ class AvlRotationsGenerator : AlgorithmGenerator<VisualStructureState.HierarchyT
                     rotatingSubtreeRootId = pivotIdStr,
                     showBalanceMetrics = true
                 ),
-                activeLineIndex = lineIdx,
+                activeLineIndex = 3,
                 variableWatches = listOf(
-                    VariableWatch("case", caseLabel, SemanticTone.MUTATION_CORAL),
                     VariableWatch("pivot", "${pivot.value} (BF=$oldBf)", SemanticTone.MUTATION_CORAL),
-                    VariableWatch("rotate", "RIGHT", SemanticTone.FOCUS_VIOLET)
+                    VariableWatch("height", pivot.height.toString(), SemanticTone.NEUTRAL)
                 ),
                 hapticCue = HapticCue.TICK,
                 expectedUserAction = ExpectedAction.RotateSubtree(pivotIdStr, RotationDirection.RIGHT),
@@ -197,11 +196,10 @@ class AvlRotationsGenerator : AlgorithmGenerator<VisualStructureState.HierarchyT
                     rotatingSubtreeRootId = pivotIdStr,
                     showBalanceMetrics = true
                 ),
-                activeLineIndex = lineIdx,
+                activeLineIndex = 3,
                 variableWatches = listOf(
-                    VariableWatch("case", caseLabel, SemanticTone.MUTATION_CORAL),
                     VariableWatch("pivot", "${pivot.value} (BF=$oldBf)", SemanticTone.MUTATION_CORAL),
-                    VariableWatch("rotate", "LEFT", SemanticTone.FOCUS_VIOLET)
+                    VariableWatch("height", pivot.height.toString(), SemanticTone.NEUTRAL)
                 ),
                 hapticCue = HapticCue.TICK,
                 expectedUserAction = ExpectedAction.RotateSubtree(pivotIdStr, RotationDirection.LEFT),
