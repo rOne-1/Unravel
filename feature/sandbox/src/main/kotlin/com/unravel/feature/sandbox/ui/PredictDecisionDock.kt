@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmFrame
+import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.ExpectedAction
 import com.unravel.core.engine.model.RotationDirection
 import com.unravel.core.engine.model.VisualStructureState
@@ -37,57 +38,89 @@ data class PredictChoice(
 )
 
 /**
- * Pure semantic choice pill builder for Zone 6 [PredictDecisionDock] (WP-76 / JC-46).
+ * Pure semantic choice pill builder for Zone 6 [PredictDecisionDock] (WP-76 / WP-84 / JC-52 / JC-53).
  */
 object PredictChoiceBuilder {
-    fun buildChoices(frame: AlgorithmFrame): List<PredictChoice> {
+    fun buildChoices(frame: AlgorithmFrame): List<PredictChoice> =
+        buildChoices(AlgorithmId.BUBBLE_SORT, frame)
+
+    fun buildChoices(algorithmId: AlgorithmId, frame: AlgorithmFrame): List<PredictChoice> {
         val expected = frame.expectedUserAction ?: return emptyList()
+        val flipOrder = (frame.stepIndex + algorithmId.ordinal) % 2 == 1
+
+        fun orderedPair(primary: PredictChoice, secondary: PredictChoice): List<PredictChoice> =
+            if (flipOrder) listOf(secondary, primary) else listOf(primary, secondary)
+
         return when (expected) {
             is ExpectedAction.SwapIndices -> {
                 val arr = (frame.structureState as? VisualStructureState.ArrayState)?.items
                 val vA = arr?.getOrNull(expected.indexA)?.value
                 val vB = arr?.getOrNull(expected.indexB)?.value
                 val swapLabel = if (vA != null && vB != null) "⇄ Swap $vA & $vB" else "⇄ Swap [${expected.indexA}, ${expected.indexB}]"
+                // Canonical spatial layout: Swap always left, Keep Order always right
                 listOf(
                     PredictChoice(swapLabel, expected, isExpectedCorrect = true),
                     PredictChoice("→ Keep Order", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
                 )
             }
             ExpectedAction.KeepAndAdvance -> {
-                val active = (frame.structureState as? VisualStructureState.ArrayState)?.activeIndices?.sorted()
-                val distractor = if (active != null && active.size >= 2) {
-                    ExpectedAction.SwapIndices(active[0], active[1])
-                } else {
-                    ExpectedAction.SwapIndices(0, 1)
+                when (algorithmId) {
+                    AlgorithmId.BINARY_SEARCH, AlgorithmId.TWO_POINTERS -> {
+                        val matchChoice = PredictChoice("✓ Target Matched", ExpectedAction.KeepAndAdvance, isExpectedCorrect = true)
+                        val keepChoice = PredictChoice("→ Keep Searching", ExpectedAction.MovePointer("mid", 0), isExpectedCorrect = false)
+                        orderedPair(matchChoice, keepChoice)
+                    }
+                    AlgorithmId.MERGE_SORT -> {
+                        val takeLeft = PredictChoice("↙ Take Left Front", ExpectedAction.KeepAndAdvance, isExpectedCorrect = true)
+                        val takeRight = PredictChoice("↘ Take Right Front", ExpectedAction.SwapIndices(0, 1), isExpectedCorrect = false)
+                        listOf(takeLeft, takeRight)
+                    }
+                    else -> {
+                        val active = (frame.structureState as? VisualStructureState.ArrayState)?.activeIndices?.sorted()
+                        val distractor = if (active != null && active.size >= 2) {
+                            ExpectedAction.SwapIndices(active[0], active[1])
+                        } else {
+                            ExpectedAction.SwapIndices(0, 1)
+                        }
+                        // Canonical spatial layout: Swap always left, Keep Order always right
+                        listOf(
+                            PredictChoice("⇄ Swap", distractor, isExpectedCorrect = false),
+                            PredictChoice("→ Keep Order", ExpectedAction.KeepAndAdvance, isExpectedCorrect = true)
+                        )
+                    }
                 }
-                listOf(
-                    PredictChoice("⇄ Swap", distractor, isExpectedCorrect = false),
-                    PredictChoice("→ Keep Order", ExpectedAction.KeepAndAdvance, isExpectedCorrect = true)
-                )
             }
             is ExpectedAction.MovePointer -> {
                 val altIdx = if (expected.targetIndex > 0) expected.targetIndex - 1 else expected.targetIndex + 1
-                listOf(
-                    PredictChoice("Move ${expected.pointerName} → ${expected.targetIndex}", expected, isExpectedCorrect = true),
-                    PredictChoice("Move ${expected.pointerName} → $altIdx", ExpectedAction.MovePointer(expected.pointerName, altIdx), isExpectedCorrect = false)
-                )
+                val correct = PredictChoice("Move ${expected.pointerName} → ${expected.targetIndex}", expected, isExpectedCorrect = true)
+                val wrong = PredictChoice("Move ${expected.pointerName} → $altIdx", ExpectedAction.MovePointer(expected.pointerName, altIdx), isExpectedCorrect = false)
+                orderedPair(correct, wrong)
             }
             is ExpectedAction.SelectBranch -> {
-                val tree = frame.structureState as? VisualStructureState.HierarchyTreeState
-                val activeNode = tree?.nodes?.firstOrNull { it.id.toString() == tree.activeNodeId }
-                val leftId = activeNode?.leftId?.toString()
-                val rightId = activeNode?.rightId?.toString()
-                val isLeftCorrect = leftId == expected.targetNodeId
-                val isRightCorrect = rightId == expected.targetNodeId
-                when {
-                    leftId != null && rightId != null -> listOf(
-                        PredictChoice("↙ Branch Left", ExpectedAction.SelectBranch(leftId), isExpectedCorrect = isLeftCorrect),
-                        PredictChoice("↘ Branch Right", ExpectedAction.SelectBranch(rightId), isExpectedCorrect = isRightCorrect)
+                if (expected.targetNodeId.endsWith(":LEFT") || expected.targetNodeId.endsWith(":RIGHT")) {
+                    val parentId = expected.targetNodeId.substringBeforeLast(":")
+                    val isLeftCorrect = expected.targetNodeId.endsWith(":LEFT")
+                    listOf(
+                        PredictChoice("↙ Attach Left", ExpectedAction.SelectBranch("$parentId:LEFT"), isExpectedCorrect = isLeftCorrect),
+                        PredictChoice("↘ Attach Right", ExpectedAction.SelectBranch("$parentId:RIGHT"), isExpectedCorrect = !isLeftCorrect)
                     )
-                    else -> listOf(
-                        PredictChoice("↙ Branch Left", if (isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-left"), isExpectedCorrect = isLeftCorrect),
-                        PredictChoice("↘ Branch Right", if (!isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-right"), isExpectedCorrect = !isLeftCorrect)
-                    )
+                } else {
+                    val tree = frame.structureState as? VisualStructureState.HierarchyTreeState
+                    val activeNode = tree?.nodes?.firstOrNull { it.id.toString() == tree.activeNodeId }
+                    val leftId = activeNode?.leftId?.toString()
+                    val rightId = activeNode?.rightId?.toString()
+                    val isLeftCorrect = leftId == expected.targetNodeId
+                    val isRightCorrect = rightId == expected.targetNodeId
+                    when {
+                        leftId != null && rightId != null -> listOf(
+                            PredictChoice("↙ Branch Left", ExpectedAction.SelectBranch(leftId), isExpectedCorrect = isLeftCorrect),
+                            PredictChoice("↘ Branch Right", ExpectedAction.SelectBranch(rightId), isExpectedCorrect = isRightCorrect)
+                        )
+                        else -> listOf(
+                            PredictChoice("↙ Branch Left", if (isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-left"), isExpectedCorrect = isLeftCorrect),
+                            PredictChoice("↘ Branch Right", if (!isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-right"), isExpectedCorrect = !isLeftCorrect)
+                        )
+                    }
                 }
             }
             is ExpectedAction.RotateSubtree -> {
@@ -97,19 +130,30 @@ object PredictChoiceBuilder {
                 )
             }
             is ExpectedAction.RewirePointer -> {
-                listOf(
-                    PredictChoice("Rewire Link", expected, isExpectedCorrect = true),
-                    PredictChoice("Keep Existing Link", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
-                )
+                val correct = PredictChoice("Rewire Link", expected, isExpectedCorrect = true)
+                val wrong = PredictChoice("Keep Existing Link", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
+                orderedPair(correct, wrong)
             }
             is ExpectedAction.ExpandFrontierNode -> {
                 val graph = frame.structureState as? VisualStructureState.SpatialGridGraphState
-                val v = graph?.vertices?.firstOrNull { it.id.toString() == expected.vertexId }
-                val label = v?.label?.ifBlank { "(${v.gridRow},${v.gridCol})" } ?: "Next Cell"
-                listOf(
-                    PredictChoice("Expand $label", expected, isExpectedCorrect = true),
+                val vertexMap = graph?.vertices?.associateBy { it.id.toString() }.orEmpty()
+                fun labelOf(id: String): String {
+                    val v = vertexMap[id]
+                    return v?.label?.ifBlank { "(${v.gridRow},${v.gridCol})" } ?: "Next Cell"
+                }
+                val expectedLabel = labelOf(expected.vertexId)
+                val competingFrontierId = graph?.frontierIds?.firstOrNull { it != expected.vertexId }
+                val correct = PredictChoice("Expand $expectedLabel", expected, isExpectedCorrect = true)
+                val wrong = if (competingFrontierId != null) {
+                    PredictChoice(
+                        "Expand ${labelOf(competingFrontierId)}",
+                        ExpectedAction.ExpandFrontierNode(competingFrontierId),
+                        isExpectedCorrect = false
+                    )
+                } else {
                     PredictChoice("Skip Frontier", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
-                )
+                }
+                orderedPair(correct, wrong)
             }
         }
     }
@@ -132,8 +176,8 @@ fun PredictDecisionDock(
     val glass = UnravelTheme.glass
     val frame = state.currentFrame
 
-    val choices = remember(frame) {
-        if (frame != null) PredictChoiceBuilder.buildChoices(frame) else emptyList()
+    val choices = remember(state.algorithmId, frame) {
+        if (frame != null) PredictChoiceBuilder.buildChoices(state.algorithmId, frame) else emptyList()
     }
 
     val dockShape = RoundedCornerShape(16.dp)
