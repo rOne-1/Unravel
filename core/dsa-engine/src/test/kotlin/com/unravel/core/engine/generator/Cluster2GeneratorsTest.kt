@@ -105,4 +105,32 @@ class Cluster2GeneratorsTest {
         }
         assertTrue(auxFrames.isNotEmpty(), "MergeSort must utilize auxiliaryItems during merging")
     }
+
+    @Test
+    fun `Cluster 2 sorting generators emit non-blank narratives, challenge hints, and valid 1-based maxRecursionDepth`() {
+        val state = InputPresetGenerator.generateInitialState(InputPreset.DUPLICATES, size = 10, seed = 42L)
+        for (generator in generators) {
+            val frames = generator.generateFrames(state)
+            assertTrue(frames.isNotEmpty())
+            for (frame in frames) {
+                assertTrue(frame.narrative.headline.isNotBlank(), "${generator.algorithmId} blank headline at ${frame.stepIndex}")
+                assertTrue(frame.narrative.causalReason.isNotBlank(), "${generator.algorithmId} blank causalReason at ${frame.stepIndex}")
+                assertTrue(
+                    frame.metrics.maxRecursionDepth >= frame.callStack.size,
+                    "${generator.algorithmId} maxRecursionDepth (${frame.metrics.maxRecursionDepth}) < callStack.size (${frame.callStack.size}) at step ${frame.stepIndex}"
+                )
+                if (frame.expectedUserAction != null) {
+                    assertTrue(!frame.narrative.challengePrompt.isNullOrBlank(), "${generator.algorithmId} missing challengePrompt")
+                    assertTrue(!frame.narrative.challengeWrongHint.isNullOrBlank(), "${generator.algorithmId} missing challengeWrongHint")
+                }
+            }
+        }
+
+        // Verify QuickSort populates activeSearchRange on recursive partition frames
+        val quickFrames = QuickSortGenerator().generateFrames(state)
+        assertTrue(
+            quickFrames.any { (it.structureState as VisualStructureState.ArrayState).activeSearchRange != null },
+            "QuickSort must populate activeSearchRange during partitioning"
+        )
+    }
 }

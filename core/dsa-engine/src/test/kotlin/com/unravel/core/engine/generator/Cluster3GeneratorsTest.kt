@@ -190,4 +190,30 @@ class Cluster3GeneratorsTest {
         val run2Sq = sqGen.generateFrames(listState)
         assertEquals(run1Sq.size, run2Sq.size)
     }
+
+    @Test
+    @DisplayName("LinkedListReversal: Populates severedLinkIds during pointer flip")
+    fun testLinkedListSeveredLinksPopulated() {
+        val state = InputPresetGenerator.generateLinkedListState(listOf(10, 20, 30))
+        val frames = LinkedListReversalGenerator().generateFrames(state)
+        assertTrue(
+            frames.any { (it.structureState as VisualStructureState.LinkedNodeState).severedLinkIds.isNotEmpty() },
+            "Rewiring frame must populate severedLinkIds"
+        )
+    }
+
+    @Test
+    @DisplayName("StackQueue: Supports focused stack_lifo and queue_fifo sub-variants")
+    fun testStackQueueVariants() {
+        val state = InputPresetGenerator.generateLinkedListState(listOf(10, 20, 30, 40))
+        val gen = StackQueueGenerator()
+
+        val stackFrames = gen.generateFrames(state, "stack_lifo")
+        val queueFrames = gen.generateFrames(state, "queue_fifo")
+
+        assertTrue(stackFrames.isNotEmpty())
+        assertTrue(queueFrames.isNotEmpty())
+        assertTrue(stackFrames.any { it.narrative.headline.contains("Popped 40") }, "Stack LIFO must pop 40 first")
+        assertTrue(queueFrames.any { it.narrative.headline.contains("Dequeued 10") }, "Queue FIFO must dequeue 10 first")
+    }
 }

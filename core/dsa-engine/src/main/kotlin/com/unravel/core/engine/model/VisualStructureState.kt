@@ -20,7 +20,9 @@ sealed interface VisualStructureState {
         val discardedRange: @Serializable(with = IntRangeSerializer::class) IntRange? = null,
         val windowRange: @Serializable(with = IntRangeSerializer::class) IntRange? = null,
         val pointers: @Serializable(with = ImmutableMapSerializer::class) ImmutableMap<String, Int> = persistentMapOf(),
-        val auxiliaryItems: @Serializable(with = ImmutableListSerializer::class) ImmutableList<ArrayNode> = persistentListOf()
+        val auxiliaryItems: @Serializable(with = ImmutableListSerializer::class) ImmutableList<ArrayNode> = persistentListOf(),
+        val activeSearchRange: @Serializable(with = IntRangeSerializer::class) IntRange? = null,
+        val targetValue: Int? = null
     ) : VisualStructureState
 
     @Serializable
@@ -30,7 +32,8 @@ sealed interface VisualStructureState {
         val activeLinkIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf(),
         val mutatingLinkIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf(),
         val lockedNodeIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf(),
-        val isCycleDetected: Boolean = false
+        val isCycleDetected: Boolean = false,
+        val severedLinkIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf()
     ) : VisualStructureState
 
     @Serializable
@@ -40,7 +43,9 @@ sealed interface VisualStructureState {
         val activeNodeId: String? = null,
         val rotatingSubtreeRootId: String? = null,
         val visitedNodeIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf(),
-        val traversalOrderIds: @Serializable(with = ImmutableListSerializer::class) ImmutableList<String> = persistentListOf()
+        val traversalOrderIds: @Serializable(with = ImmutableListSerializer::class) ImmutableList<String> = persistentListOf(),
+        val showBalanceMetrics: Boolean = false,
+        val candidateNodeIds: @Serializable(with = ImmutableSetSerializer::class) ImmutableSet<String> = persistentSetOf()
     ) : VisualStructureState
 
     @Serializable
@@ -53,6 +58,7 @@ sealed interface VisualStructureState {
         val shortestPathIds: @Serializable(with = ImmutableListSerializer::class) ImmutableList<String> = persistentListOf(),
         val distanceMap: @Serializable(with = ImmutableMapSerializer::class) ImmutableMap<String, Int> = persistentMapOf(),
         val startVertexId: String,
-        val targetVertexId: String
+        val targetVertexId: String,
+        val heuristicMap: @Serializable(with = ImmutableMapSerializer::class) ImmutableMap<String, Int> = persistentMapOf()
     ) : VisualStructureState
 }

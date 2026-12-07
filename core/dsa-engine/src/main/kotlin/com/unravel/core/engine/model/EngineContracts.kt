@@ -29,7 +29,10 @@ data class TokenRange(
 data class CodeSyncState(
     val activeLineIndex: Int = 0,
     val tokenHighlights: @Serializable(with = ImmutableListSerializer::class) ImmutableList<TokenRange> = persistentListOf(),
-    val variableBindings: @Serializable(with = ImmutableMapSerializer::class) ImmutableMap<String, String> = persistentMapOf()
+    val variableBindings: @Serializable(with = ImmutableMapSerializer::class) ImmutableMap<String, String> = persistentMapOf(),
+    val plainLineIndex: Int = activeLineIndex,
+    val kotlinLineIndex: Int = activeLineIndex,
+    val variableWatches: @Serializable(with = ImmutableListSerializer::class) ImmutableList<VariableWatch> = persistentListOf()
 )
 
 @Serializable
@@ -67,7 +70,8 @@ data class AlgorithmFrame(
     val callStack: @Serializable(with = ImmutableListSerializer::class) ImmutableList<CallStackFrame> = persistentListOf(),
     val metrics: AlgorithmMetrics,
     val hapticCue: HapticCue = HapticCue.NONE,
-    val expectedUserAction: ExpectedAction? = null
+    val expectedUserAction: ExpectedAction? = null,
+    val narrative: StepNarrative = StepNarrative.EMPTY
 )
 
 /**
@@ -81,6 +85,13 @@ interface AlgorithmGenerator<T : VisualStructureState> {
      * Enforces the hard frame ceiling MAX_FRAMES = 1_500 per blueprint §4.1.
      */
     fun generateFrames(initialState: T): ImmutableList<AlgorithmFrame>
+
+    /**
+     * Generates a deterministic sequence for a specific [variantId] (JC-44).
+     * Defaults to [generateFrames] for single-variant algorithms.
+     */
+    fun generateFrames(initialState: T, variantId: String): ImmutableList<AlgorithmFrame> =
+        generateFrames(initialState)
 
     companion object {
         const val MAX_FRAMES = 1_500

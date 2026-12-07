@@ -186,4 +186,78 @@ class AlgorithmFrameSerializationTest {
             assertEquals(action, decoded)
         }
     }
+
+    @Test
+    fun testPedagogicalNarrativeAndCalloutsSerializationRoundtrip() {
+        val node1 = ArrayNode(id = Uuid.random(), value = 30)
+        val node2 = ArrayNode(id = Uuid.random(), value = 79)
+        val arrayState = VisualStructureState.ArrayState(
+            items = persistentListOf(node1, node2),
+            activeIndices = persistentSetOf(0, 1),
+            activeSearchRange = 0..1,
+            targetValue = 79
+        )
+
+        val narrative = StepNarrative(
+            category = StepActionCategory.COMPARE,
+            phaseTitle = "BINARY SEARCH · RANGE [0..1]",
+            headline = "Compare mid arr[0] (30) with target 79 -> Discard left",
+            causalReason = "30 < 79 so target must lie strictly right of index 0.",
+            challengePrompt = "Where does the search range move next?",
+            challengeWrongHint = "30 is smaller than 79, so low advances to mid + 1.",
+            canvasCallouts = persistentListOf(
+                CanvasCallout("TARGET = 79", CalloutAnchor.HorizontalThreshold(79), SemanticTone.RESOLVED_MINT),
+                CanvasCallout("30 < 79", CalloutAnchor.SingleIndex(0), SemanticTone.FOCUS_VIOLET),
+                CanvasCallout("PAIR", CalloutAnchor.PairIndices(0, 1), SemanticTone.NEUTRAL),
+                CanvasCallout("NODE", CalloutAnchor.NodeId("n1"), SemanticTone.MUTATION_CORAL),
+                CanvasCallout("EDGE", CalloutAnchor.Edge("n1", "n2"), SemanticTone.FOCUS_VIOLET)
+            )
+        )
+
+        val frame = AlgorithmFrame(
+            stepIndex = 2,
+            structureState = arrayState,
+            codeSync = CodeSyncState(
+                activeLineIndex = 4,
+                plainLineIndex = 4,
+                kotlinLineIndex = 4,
+                variableBindings = persistentMapOf("low" to "0", "high" to "1", "target" to "79"),
+                variableWatches = persistentListOf(
+                    VariableWatch("low", "0", SemanticTone.FOCUS_VIOLET),
+                    VariableWatch("high", "1", SemanticTone.FOCUS_VIOLET),
+                    VariableWatch("target", "79", SemanticTone.RESOLVED_MINT)
+                )
+            ),
+            metrics = AlgorithmMetrics(comparisons = 1),
+            hapticCue = HapticCue.TICK,
+            expectedUserAction = ExpectedAction.MovePointer("low", 1),
+            narrative = narrative
+        )
+
+        val encoded = json.encodeToString(AlgorithmFrame.serializer(), frame)
+        val decoded = json.decodeFromString(AlgorithmFrame.serializer(), encoded)
+
+        assertEquals(frame, decoded)
+        assertEquals(narrative, decoded.narrative)
+        val decodedArray = decoded.structureState as VisualStructureState.ArrayState
+        assertEquals(0..1, decodedArray.activeSearchRange)
+        assertEquals(79, decodedArray.targetValue)
+        assertEquals(3, decoded.codeSync.variableWatches.size)
+    }
+
+    @Test
+    fun testAll14AlgorithmConceptBlueprintsSerializationRoundtrip() {
+        val blueprints = AlgorithmBlueprintRegistry.allBlueprints()
+        assertEquals(14, blueprints.size)
+        for (bp in blueprints) {
+            val encoded = json.encodeToString(AlgorithmConceptBlueprint.serializer(), bp)
+            val decoded = json.decodeFromString(AlgorithmConceptBlueprint.serializer(), encoded)
+            assertEquals(bp, decoded)
+            assertTrue(bp.variants.isNotEmpty(), "${bp.algorithmId} must have at least one variant")
+            for (variant in bp.variants) {
+                assertTrue(variant.codeSpec.plainLogicLines.isNotEmpty())
+                assertTrue(variant.codeSpec.kotlinCodeLines.isNotEmpty())
+            }
+        }
+    }
 }
