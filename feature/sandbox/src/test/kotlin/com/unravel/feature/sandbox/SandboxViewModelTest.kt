@@ -470,4 +470,151 @@ class SandboxViewModelTest {
         val gridState = gridVm.uiState.value.currentFrame!!.structureState as VisualStructureState.SpatialGridGraphState
         assertEquals(3, gridState.vertices.first { it.gridRow == 0 && it.gridCol == 1 }.weight)
     }
+
+    @Test
+    @DisplayName("WP-85: Completing PREDICT with >= 80% sync promotes node to MASTERED in SkillNodeDao")
+    fun testPredictMasteryPromotionPersistsToRoom() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val initialNode = SkillNodeEntity(
+            id = AlgorithmId.BINARY_SEARCH.id,
+            title = "Binary Search",
+            category = "ARRAY_POINTER",
+            clusterIndex = 1,
+            prerequisiteIds = emptyList(),
+            masteryState = "UNEXPLORED",
+            isUnlocked = true,
+            hasSeenConceptBlueprint = true,
+            hasCompletedGuidedLearn = false
+        )
+        val fakeDao = object : SkillNodeDao {
+            private val map = mutableMapOf(initialNode.id to initialNode)
+            private val flow = MutableStateFlow(listOf(initialNode))
+            override fun getAllSkillNodes(): Flow<List<SkillNodeEntity>> = flow
+            override suspend fun getSkillNodeById(id: String): SkillNodeEntity? = map[id]
+            override suspend fun updateMasteryState(id: String, masteryState: String) {
+                map[id]?.let { map[id] = it.copy(masteryState = masteryState) }
+            }
+            override suspend fun updateUnlockedState(id: String, isUnlocked: Boolean) {
+                map[id]?.let { map[id] = it.copy(isUnlocked = isUnlocked) }
+            }
+            override suspend fun insertSkillNodes(nodes: List<SkillNodeEntity>) { nodes.forEach { map[it.id] = it } }
+            override suspend fun insertSkillNode(node: SkillNodeEntity) { map[node.id] = node }
+            override suspend fun getSkillNodeCount(): Int = map.size
+        }
+
+        val vm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BINARY_SEARCH,
+            dispatcher = testDispatcher,
+            skillNodeDao = fakeDao
+        )
+        vm.processIntent(SandboxIntent.SetMode(SandboxMode.CHALLENGE_BE_THE_ALGO))
+
+        // Solve every decision checkpoint cleanly (100% sync >= 80%)
+        val frames = vm.uiState.value.frames
+        for (idx in frames.indices) {
+            val expected = frames[idx].expectedUserAction ?: continue
+            vm.processIntent(SandboxIntent.SeekToStep(idx))
+            vm.processIntent(SandboxIntent.SubmitChallengeAction(expected))
+        }
+        advanceUntilIdle()
+
+        val updated = fakeDao.getSkillNodeById(AlgorithmId.BINARY_SEARCH.id)
+        assertEquals("MASTERED", updated?.masteryState, "Completing PREDICT with >= 80% sync must promote to MASTERED")
+        assertTrue(updated?.hasCompletedGuidedLearn == true)
+    }
+
+    @Test
+    @DisplayName("WP-85: Completing PREDICT with < 80% sync marks TINKERED without promoting to MASTERED or downgrading MASTERED")
+    fun testPredictBelow80PercentMarksTinkeredWithoutDowngradingMastered() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val initialNode = SkillNodeEntity(
+            id = AlgorithmId.BINARY_SEARCH.id,
+            title = "Binary Search",
+            category = "ARRAY_POINTER",
+            clusterIndex = 1,
+            prerequisiteIds = emptyList(),
+            masteryState = "UNEXPLORED",
+            isUnlocked = true,
+            hasSeenConceptBlueprint = true,
+            hasCompletedGuidedLearn = false
+        )
+        val fakeDao = object : SkillNodeDao {
+            private val map = mutableMapOf(initialNode.id to initialNode)
+            private val flow = MutableStateFlow(listOf(initialNode))
+            override fun getAllSkillNodes(): Flow<List<SkillNodeEntity>> = flow
+            override suspend fun getSkillNodeById(id: String): SkillNodeEntity? = map[id]
+            override suspend fun updateMasteryState(id: String, masteryState: String) {
+                map[id]?.let { map[id] = it.copy(masteryState = masteryState) }
+            }
+            override suspend fun updateUnlockedState(id: String, isUnlocked: Boolean) {
+                map[id]?.let { map[id] = it.copy(isUnlocked = isUnlocked) }
+            }
+            override suspend fun insertSkillNodes(nodes: List<SkillNodeEntity>) { nodes.forEach { map[it.id] = it } }
+            override suspend fun insertSkillNode(node: SkillNodeEntity) { map[node.id] = node }
+            override suspend fun getSkillNodeCount(): Int = map.size
+        }
+
+        val vm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BINARY_SEARCH,
+            dispatcher = testDispatcher,
+            skillNodeDao = fakeDao
+        )
+        vm.processIntent(SandboxIntent.SetMode(SandboxMode.CHALLENGE_BE_THE_ALGO))
+
+        val frames = vm.uiState.value.frames
+        val firstDecisionIdx = frames.indexOfFirst { it.expectedUserAction != null }
+        vm.processIntent(SandboxIntent.SeekToStep(firstDecisionIdx))
+        // Inject 5 wrong attempts so sync drops well below 80%
+        repeat(5) {
+            vm.processIntent(SandboxIntent.SubmitChallengeAction(ExpectedAction.SwapIndices(99, 98)))
+        }
+        // Complete all checkpoints
+        for (idx in frames.indices) {
+            val expected = frames[idx].expectedUserAction ?: continue
+            vm.processIntent(SandboxIntent.SeekToStep(idx))
+            vm.processIntent(SandboxIntent.SubmitChallengeAction(expected))
+        }
+        advanceUntilIdle()
+
+        val afterLowSync = fakeDao.getSkillNodeById(AlgorithmId.BINARY_SEARCH.id)
+        assertEquals("TINKERED", afterLowSync?.masteryState, "Sub-80% PREDICT completion must promote UNEXPLORED -> TINKERED only")
+
+        // Now mark MASTERED and verify another sub-80% run NEVER downgrades MASTERED
+        fakeDao.updateMasteryState(AlgorithmId.BINARY_SEARCH.id, "MASTERED")
+        vm.processIntent(SandboxIntent.SeekToStep(frames.indexOfLast { it.expectedUserAction != null }))
+        vm.processIntent(SandboxIntent.SubmitChallengeAction(frames.last { it.expectedUserAction != null }.expectedUserAction!!))
+        advanceUntilIdle()
+        assertEquals("MASTERED", fakeDao.getSkillNodeById(AlgorithmId.BINARY_SEARCH.id)?.masteryState)
+    }
+
+    @Test
+    @DisplayName("WP-85: resumeSession = false starts cleanly at step 0 while resumeSession = true restores saved step")
+    fun testResumeSessionFlagControlsInitialStep() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val fakeRepo = FakeSessionRepository(
+            ActiveSessionPreferences(
+                algorithmId = AlgorithmId.BUBBLE_SORT.id,
+                stepIndex = 12,
+                playbackSpeed = 2.0f,
+                codeLanguageMode = "KOTLIN"
+            )
+        )
+
+        val freshVm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BUBBLE_SORT,
+            sessionRepository = fakeRepo,
+            dispatcher = testDispatcher,
+            resumeSession = false
+        )
+        assertEquals(0, freshVm.uiState.value.currentFrameIndex, "resumeSession = false must start at step 0")
+        assertEquals(CodeLanguageMode.KOTLIN, freshVm.uiState.value.codeLanguageMode, "Global code language preference still restores")
+
+        val resumedVm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BUBBLE_SORT,
+            sessionRepository = fakeRepo,
+            dispatcher = testDispatcher,
+            resumeSession = true
+        )
+        assertEquals(12, resumedVm.uiState.value.currentFrameIndex, "resumeSession = true must restore saved step 12")
+    }
 }
