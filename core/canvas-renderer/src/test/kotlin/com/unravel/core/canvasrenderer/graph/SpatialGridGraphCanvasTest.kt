@@ -51,4 +51,28 @@ class SpatialGridGraphCanvasTest {
             assertTrue(v.normY in 0f..1f)
         }
     }
+
+    @Test
+    @DisplayName("SpatialGridLayoutCalculator: Keeps 100% of grid cells strictly inside safe viewport at 600dp and 220dp")
+    fun testGridSafeViewportBounds() {
+        val state = GraphLayoutEngine.layoutGrid(rows = 5, cols = 6)
+        for (height in listOf(600f, 220f)) {
+            val metrics = SpatialGridLayoutCalculator.calculateGridMetrics(
+                state = state,
+                width = 360f,
+                height = height,
+                padLeft = 10f,
+                padTop = 10f,
+                padRight = 10f,
+                padBottom = 10f
+            )
+            for (v in state.vertices) {
+                val rect = metrics.cellRect(v.gridRow, v.gridCol)
+                assertTrue(rect.left >= 10f, "Cell left clipped at height=$height")
+                assertTrue(rect.right <= 350f, "Cell right clipped at height=$height")
+                assertTrue(rect.top >= 10f, "Cell top clipped at height=$height")
+                assertTrue(rect.bottom <= height - 10f, "Cell bottom clipped at height=$height")
+            }
+        }
+    }
 }

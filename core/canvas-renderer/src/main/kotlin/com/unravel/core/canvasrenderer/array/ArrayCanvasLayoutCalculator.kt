@@ -17,13 +17,61 @@ data class BarGeometry(
 )
 
 /**
+ * Safe vertical layout regions when splitting [ArrayPointerCanvas] into
+ * a primary bar row and an optional auxiliary merge-staging row (MergeSort).
+ */
+data class ArrayVerticalRegions(
+    val primaryTop: Float,
+    val primaryBottom: Float,
+    val auxiliaryTop: Float?,
+    val auxiliaryBottom: Float?
+)
+
+/**
  * Pure mathematical layout calculator for [ArrayPointerCanvas].
  * Decouples geometry and coordinate mapping from rendering for exhaustive testability.
  */
 object ArrayCanvasLayoutCalculator {
 
     /**
-     * Calculates the [BarGeometry] for a bar at [index].
+     * Computes non-overlapping vertical regions inside safe viewport bounds.
+     * When [hasAuxiliaryRow] is true, allocates top 58% to primary bars and bottom 34% to auxiliary staging.
+     */
+    fun calculateVerticalRegions(
+        canvasHeight: Float,
+        topMargin: Float,
+        bottomMargin: Float,
+        hasAuxiliaryRow: Boolean
+    ): ArrayVerticalRegions {
+        val safeTop = topMargin.coerceIn(0f, canvasHeight)
+        val safeBottom = (canvasHeight - bottomMargin).coerceIn(safeTop, canvasHeight)
+        val usableHeight = (safeBottom - safeTop).coerceAtLeast(0f)
+
+        if (!hasAuxiliaryRow || usableHeight <= 0f) {
+            return ArrayVerticalRegions(
+                primaryTop = safeTop,
+                primaryBottom = safeBottom,
+                auxiliaryTop = null,
+                auxiliaryBottom = null
+            )
+        }
+
+        val primaryHeight = usableHeight * 0.58f
+        val gap = usableHeight * 0.08f
+        val primaryBottom = safeTop + primaryHeight
+        val auxTop = primaryBottom + gap
+        val auxBottom = safeBottom
+
+        return ArrayVerticalRegions(
+            primaryTop = safeTop,
+            primaryBottom = primaryBottom,
+            auxiliaryTop = auxTop,
+            auxiliaryBottom = auxBottom
+        )
+    }
+
+    /**
+     * Calculates the [BarGeometry] for a bar at [index] strictly inside `[topMargin .. canvasSize.height - bottomMargin]`.
      */
     fun calculateBarGeometry(
         index: Int,
@@ -48,12 +96,14 @@ object ArrayCanvasLayoutCalculator {
         val left = horizontalPadding + index * slotWidth + (spacing / 2f)
         val right = left + barWidth
 
-        val availableHeight = (canvasSize.height - topMargin - bottomMargin).coerceAtLeast(minBarHeight)
-        val baseY = canvasSize.height - bottomMargin
+        val baseY = (canvasSize.height - bottomMargin).coerceIn(topMargin, canvasSize.height)
+        val availableHeight = (baseY - topMargin).coerceAtLeast(1f)
+        val effectiveMinHeight = minOf(minBarHeight, availableHeight)
 
         val normalizedValue = if (maxValue > 0) value.toFloat() / maxValue.toFloat() else 0f
-        val barHeight = (normalizedValue * (availableHeight * 0.82f) + minBarHeight).coerceIn(minBarHeight, availableHeight)
-        val top = baseY - barHeight
+        val barHeight = (normalizedValue * (availableHeight * 0.82f) + effectiveMinHeight)
+            .coerceIn(effectiveMinHeight, availableHeight)
+        val top = (baseY - barHeight).coerceAtLeast(topMargin)
 
         val rect = Rect(left = left, top = top, right = right, bottom = baseY)
         val center = Offset((left + right) / 2f, (top + baseY) / 2f)
@@ -107,6 +157,7 @@ object ArrayCanvasLayoutCalculator {
 
     /**
      * Resolves the canonical design system token color for a bar based on its execution state.
+     * Indices outside [activeSearchRange] (when non-null) dim cumulatively to [UnravelColors.structuralSlateMuted].
      */
     fun resolveBarColor(
         index: Int,
@@ -114,11 +165,13 @@ object ArrayCanvasLayoutCalculator {
         mutatingIndices: Set<Int>,
         sortedIndices: Set<Int>,
         discardedRange: IntRange?,
-        colors: UnravelColors
+        colors: UnravelColors,
+        activeSearchRange: IntRange? = null
     ): Color = when {
         index in mutatingIndices -> colors.coralFlame
         index in activeIndices -> colors.electricVioletBright
         index in sortedIndices -> colors.neonMint
+        activeSearchRange != null && index !in activeSearchRange -> colors.structuralSlateMuted
         discardedRange != null && index in discardedRange -> colors.structuralSlateMuted
         else -> colors.structuralSlate
     }

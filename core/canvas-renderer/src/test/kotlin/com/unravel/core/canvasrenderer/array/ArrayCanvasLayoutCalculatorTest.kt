@@ -195,5 +195,69 @@ class ArrayCanvasLayoutCalculatorTest {
             colors = colors
         )
         assertEquals(colors.structuralSlate, neutralColor)
+
+        // Cumulative activeSearchRange dims both left (< low) and right (> high)
+        val dimmedLeft = ArrayCanvasLayoutCalculator.resolveBarColor(
+            index = 1,
+            activeIndices = setOf(),
+            mutatingIndices = setOf(),
+            sortedIndices = setOf(),
+            discardedRange = null,
+            colors = colors,
+            activeSearchRange = 3..6
+        )
+        val dimmedRight = ArrayCanvasLayoutCalculator.resolveBarColor(
+            index = 8,
+            activeIndices = setOf(),
+            mutatingIndices = setOf(),
+            sortedIndices = setOf(),
+            discardedRange = null,
+            colors = colors,
+            activeSearchRange = 3..6
+        )
+        val insideActive = ArrayCanvasLayoutCalculator.resolveBarColor(
+            index = 4,
+            activeIndices = setOf(),
+            mutatingIndices = setOf(),
+            sortedIndices = setOf(),
+            discardedRange = null,
+            colors = colors,
+            activeSearchRange = 3..6
+        )
+        assertEquals(colors.structuralSlateMuted, dimmedLeft)
+        assertEquals(colors.structuralSlateMuted, dimmedRight)
+        assertEquals(colors.structuralSlate, insideActive)
+    }
+
+    @Test
+    fun `safe viewport bounds and auxiliary split stay strictly in-bounds at 600dp and compact 220dp`() {
+        for (height in listOf(600f, 220f)) {
+            val regions = ArrayCanvasLayoutCalculator.calculateVerticalRegions(
+                canvasHeight = height,
+                topMargin = 28f,
+                bottomMargin = 30f,
+                hasAuxiliaryRow = true
+            )
+            assertTrue(regions.primaryTop >= 28f)
+            assertTrue(regions.primaryBottom > regions.primaryTop)
+            assertNotNull(regions.auxiliaryTop)
+            assertNotNull(regions.auxiliaryBottom)
+            assertTrue(regions.auxiliaryTop!! > regions.primaryBottom)
+            assertTrue(regions.auxiliaryBottom!! <= height - 30f)
+
+            val geom = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                index = 0,
+                value = 95,
+                maxValue = 100,
+                itemCount = 8,
+                canvasSize = Size(360f, height),
+                horizontalPadding = 16f,
+                topMargin = regions.primaryTop,
+                bottomMargin = height - regions.primaryBottom
+            )
+            assertTrue(geom.rect.top >= regions.primaryTop, "Bar top clipped at height=$height")
+            assertTrue(geom.rect.bottom <= regions.primaryBottom, "Bar bottom clipped at height=$height")
+            assertTrue(geom.rect.left >= 16f && geom.rect.right <= 344f)
+        }
     }
 }
