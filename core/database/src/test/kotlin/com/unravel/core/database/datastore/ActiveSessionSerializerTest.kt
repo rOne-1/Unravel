@@ -5,6 +5,7 @@ import com.unravel.core.database.model.ActiveSessionPreferences
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -60,5 +61,47 @@ class ActiveSessionSerializerTest {
             }
         }
         assertTrue("Expected CorruptionException was not thrown", caughtException)
+    }
+
+    @Test
+    fun legacyV060PayloadDeserializesCleanlyWithV2Defaults() = runTest {
+        val legacyJson = """
+            {"algorithmId":"binary_search","stepIndex":7,"playbackSpeed":1.5,"datasetJson":"[10,20,30]","timestampEpochMs":1718000000000}
+        """.trimIndent()
+
+        val decoded = ActiveSessionSerializer.readFrom(ByteArrayInputStream(legacyJson.toByteArray()))
+
+        assertEquals("binary_search", decoded.algorithmId)
+        assertEquals(7, decoded.stepIndex)
+        assertEquals(1.5f, decoded.playbackSpeed, 0.001f)
+        assertEquals("[10,20,30]", decoded.datasetJson)
+        assertEquals(1718000000000L, decoded.timestampEpochMs)
+
+        // V2 additive defaults
+        assertEquals("", decoded.selectedVariantId)
+        assertEquals("PLAIN_LOGIC", decoded.codeLanguageMode)
+        assertFalse(decoded.hasCompletedOnboarding)
+        assertFalse(decoded.freeExplorationUnlocked)
+    }
+
+    @Test
+    fun v2LearnabilityPreferencesRoundtripPreservesAllFields() = runTest {
+        val original = ActiveSessionPreferences(
+            algorithmId = "dijkstra_astar",
+            stepIndex = 12,
+            playbackSpeed = 2.0f,
+            datasetJson = "{}",
+            timestampEpochMs = 1720000000000L,
+            selectedVariantId = "astar_manhattan",
+            codeLanguageMode = "KOTLIN",
+            hasCompletedOnboarding = true,
+            freeExplorationUnlocked = true
+        )
+
+        val output = ByteArrayOutputStream()
+        ActiveSessionSerializer.writeTo(original, output)
+        val decoded = ActiveSessionSerializer.readFrom(ByteArrayInputStream(output.toByteArray()))
+
+        assertEquals(original, decoded)
     }
 }

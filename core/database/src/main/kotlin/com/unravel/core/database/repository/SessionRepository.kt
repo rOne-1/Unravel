@@ -34,6 +34,34 @@ interface SessionRepository {
      * Clears the active session and resets it to the default empty state.
      */
     suspend fun clearSession()
+
+    /**
+     * Persists the active algorithm sub-variant ID (e.g., `bfs_wavefront`, `dfs_backtrack`, `astar_manhattan`).
+     */
+    suspend fun setSelectedVariantId(variantId: String) {
+        saveActiveSession(getActiveSession().copy(selectedVariantId = variantId))
+    }
+
+    /**
+     * Persists the user's preferred Live Code Trace language (`PLAIN_LOGIC` or `KOTLIN`).
+     */
+    suspend fun setCodeLanguageMode(mode: String) {
+        saveActiveSession(getActiveSession().copy(codeLanguageMode = mode))
+    }
+
+    /**
+     * Persists whether the user has completed the first-launch interactive onboarding sheet.
+     */
+    suspend fun setOnboardingCompleted(completed: Boolean = true) {
+        saveActiveSession(getActiveSession().copy(hasCompletedOnboarding = completed))
+    }
+
+    /**
+     * Persists whether Free Exploration mode (unlocking all 14 DAG nodes) is enabled.
+     */
+    suspend fun setFreeExplorationUnlocked(unlocked: Boolean) {
+        saveActiveSession(getActiveSession().copy(freeExplorationUnlocked = unlocked))
+    }
 }
 
 /**
@@ -73,11 +101,16 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun clearSession() {
-        val blank = ActiveSessionPreferences()
-        _activeSessionFlow.value = blank
+        val current = _activeSessionFlow.value
+        val cleared = ActiveSessionPreferences(
+            codeLanguageMode = current.codeLanguageMode,
+            hasCompletedOnboarding = current.hasCompletedOnboarding,
+            freeExplorationUnlocked = current.freeExplorationUnlocked
+        )
+        _activeSessionFlow.value = cleared
         scope.launch {
             runCatching {
-                dataStore.updateData { blank }
+                dataStore.updateData { cleared }
             }
         }
     }
