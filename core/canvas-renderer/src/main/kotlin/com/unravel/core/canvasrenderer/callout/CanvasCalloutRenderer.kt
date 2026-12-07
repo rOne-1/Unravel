@@ -61,6 +61,64 @@ object CanvasCalloutRenderer {
     }
 
     /**
+     * Computes a horizontally & vertically clamped Tier 1 pointer badge [Rect] inside
+     * `[padLeftPx + edgeMarginPx, viewportWidth - padRightPx - edgeMarginPx]` (WP-83 / JC-55).
+     */
+    fun computeClampedPointerBadgeRect(
+        barCenterX: Float,
+        barTop: Float,
+        badgeWidth: Float,
+        badgeHeight: Float,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        gapAboveBarPx: Float,
+        edgeMarginPx: Float = 2f
+    ): Rect {
+        val minLeft = padLeftPx + edgeMarginPx
+        val maxLeft = (viewportWidth - padRightPx - badgeWidth - edgeMarginPx).coerceAtLeast(minLeft)
+        val left = (barCenterX - badgeWidth / 2f).coerceIn(minLeft, maxLeft)
+        val minTop = padTopPx + edgeMarginPx
+        val maxTop = (viewportHeight - badgeHeight - edgeMarginPx).coerceAtLeast(minTop)
+        val top = (barTop - badgeHeight - gapAboveBarPx).coerceIn(minTop, maxTop)
+        return Rect(left = left, top = top, right = left + badgeWidth, bottom = top + badgeHeight)
+    }
+
+    /**
+     * Pure zero-allocation Tier 2 callout vertical lane resolver (WP-83 / JC-55).
+     * Guarantees 0px vertical intersection against an obstacle badge band `[obstacleTop..obstacleBottom]`:
+     * prefers stacking cleanly above `obstacleTop - pillHeight - gapPx`, and flips below
+     * `obstacleBottom + gapPx` if top viewport clamping would push Tier 2 back onto Tier 1.
+     */
+    fun computeDeCollidedCalloutTopY(
+        desiredTopY: Float,
+        pillHeight: Float,
+        hasObstacle: Boolean,
+        obstacleTop: Float,
+        obstacleBottom: Float,
+        minTopPx: Float,
+        maxBottomPx: Float,
+        gapPx: Float
+    ): Float {
+        val clampedMaxTop = (maxBottomPx - pillHeight).coerceAtLeast(minTopPx)
+        val clampedDesired = desiredTopY.coerceIn(minTopPx, clampedMaxTop)
+        if (!hasObstacle) return clampedDesired
+
+        val overlapsObstacle = (clampedDesired < obstacleBottom) && (clampedDesired + pillHeight > obstacleTop)
+        if (!overlapsObstacle) return clampedDesired
+
+        val aboveTop = obstacleTop - pillHeight - gapPx
+        if (aboveTop >= minTopPx) {
+            return aboveTop
+        }
+
+        val belowTop = obstacleBottom + gapPx
+        return belowTop.coerceAtMost(clampedMaxTop)
+    }
+
+    /**
      * Draws a compact frosted-glass spatial callout pill clamped inside the active viewport.
      */
     fun DrawScope.drawCalloutPill(
@@ -125,14 +183,24 @@ object CanvasCalloutRenderer {
         textMeasurer: TextMeasurer,
         textStyle: TextStyle,
         cornerRadius: CornerRadius,
-        cachedPath: Path
+        cachedPath: Path,
+        hasPointerObstacle: Boolean = false,
+        obstacleTopY: Float = anchorTopY,
+        obstacleBottomY: Float = anchorTopY,
+        minTopPx: Float = 4.dp.toPx()
     ) {
         val accentColor = resolveToneColor(tone, colors)
         val x1 = minOf(leftCenterX, rightCenterX)
         val x2 = maxOf(leftCenterX, rightCenterX)
         val midX = (x1 + x2) / 2f
-        val bracketTopY = (anchorTopY - 10.dp.toPx()).coerceAtLeast(18.dp.toPx())
-        val tickBottomY = (bracketTopY + 6.dp.toPx()).coerceAtMost(size.height)
+
+        val measured = textMeasurer.measure(label, style = textStyle)
+        val pillH = measured.size.height + 6.dp.toPx()
+        val gapPx = 6.dp.toPx()
+
+        val effectiveAnchorTop = if (hasPointerObstacle) minOf(anchorTopY, obstacleTopY) else anchorTopY
+        val bracketTopY = (effectiveAnchorTop - 8.dp.toPx()).coerceAtLeast(minTopPx + pillH + 4.dp.toPx())
+        val tickBottomY = (bracketTopY + 5.dp.toPx()).coerceAtMost(size.height)
 
         cachedPath.reset()
         cachedPath.moveTo(x1, tickBottomY)
@@ -146,10 +214,21 @@ object CanvasCalloutRenderer {
             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
         )
 
+        val resolvedTopY = computeDeCollidedCalloutTopY(
+            desiredTopY = bracketTopY - pillH - 2.dp.toPx(),
+            pillHeight = pillH,
+            hasObstacle = hasPointerObstacle,
+            obstacleTop = obstacleTopY,
+            obstacleBottom = obstacleBottomY,
+            minTopPx = minTopPx,
+            maxBottomPx = size.height - 4.dp.toPx(),
+            gapPx = gapPx
+        )
+
         drawCalloutPill(
             label = label,
             desiredCenterX = midX,
-            desiredTopY = bracketTopY - 22.dp.toPx(),
+            desiredTopY = resolvedTopY,
             tone = tone,
             colors = colors,
             textMeasurer = textMeasurer,

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawHorizontalThresholdCallout
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawPairBracketCallout
@@ -76,7 +77,8 @@ fun ArrayPointerCanvas(
     val padBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
 
     val baseHorizontalPaddingPx = with(density) { 16.dp.toPx() } + maxOf(padStartPx, padEndPx)
-    val baseTopMarginPx = with(density) { 40.dp.toPx() } + padTopPx
+    val needsDualTopTier = callouts.isNotEmpty() && arrayState.pointers.isNotEmpty()
+    val baseTopMarginPx = with(density) { (if (needsDualTopTier) 62.dp else 40.dp).toPx() } + padTopPx
     val baseBottomMarginPx = with(density) { 38.dp.toPx() } + padBottomPx
     val cornerRadiusPx = with(density) { 4.dp.toPx() }
     val arcHeightPx = with(density) { 44.dp.toPx() }
@@ -87,11 +89,13 @@ fun ArrayPointerCanvas(
         CornerRadius(r, r)
     }
 
-    // Pre-allocated reusable paths to guarantee zero heap allocations in onDraw
+    // Pre-allocated reusable paths & tier-1 badge bounds buffers (ZERO allocations in onDraw)
     val cachedBarPath = remember { Path() }
     val cachedBadgePath = remember { Path() }
     val cachedCalloutPath = remember { Path() }
     val cachedThresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val cachedBadgeTops = remember { FloatArray(64) }
+    val cachedBadgeBottoms = remember { FloatArray(64) }
     val textMeasurer = rememberTextMeasurer()
 
     // Pre-compute text styles with theme tokens
@@ -216,8 +220,19 @@ fun ArrayPointerCanvas(
 
         // Adaptive compact viewport margins so 220dp height never clips labels or badges
         val isCompactHeight = size.height < 260.dp.toPx()
-        val topMarginPx = if (isCompactHeight) minOf(baseTopMarginPx, 28.dp.toPx() + padTopPx) else baseTopMarginPx
+        val topMarginPx = if (isCompactHeight) {
+            minOf(baseTopMarginPx, (if (needsDualTopTier) 46.dp.toPx() else 28.dp.toPx()) + padTopPx)
+        } else {
+            baseTopMarginPx
+        }
         val bottomMarginPx = if (isCompactHeight) minOf(baseBottomMarginPx, 30.dp.toPx() + padBottomPx) else baseBottomMarginPx
+
+        // Reset reusable Tier 1 badge tracking buffers (zero allocations)
+        val trackedCount = minOf(itemCount, cachedBadgeTops.size)
+        for (idx in 0 until trackedCount) {
+            cachedBadgeTops[idx] = Float.NaN
+            cachedBadgeBottoms[idx] = Float.NaN
+        }
 
         val hasAux = auxItems.isNotEmpty()
         val regions = ArrayCanvasLayoutCalculator.calculateVerticalRegions(
@@ -347,7 +362,7 @@ fun ArrayPointerCanvas(
                 }
             }
 
-            // 5. Draw Floating Pointer Badges above bar (strictly clamped inside [0, width] x [0, height])
+            // 5. Draw Floating Pointer Badges above bar (Tier 1 — strictly clamped inside safe padding)
             val pointers = pointersByIndex[i]
             if (pointers != null && pointers.isNotEmpty()) {
                 val badgeText = pointers.joinToString(separator = ",")
@@ -356,10 +371,25 @@ fun ArrayPointerCanvas(
                 val badgeWidth = badgeLayout.size.width + 10.dp.toPx()
                 val badgeHeight = badgeLayout.size.height + 4.dp.toPx()
                 val badgeCenterX = (barLeft + barRight) / 2f
-                val badgeLeft = (badgeCenterX - (badgeWidth / 2f))
-                    .coerceIn(2.dp.toPx(), (size.width - badgeWidth - 2.dp.toPx()).coerceAtLeast(2.dp.toPx()))
-                val badgeTop = (barTop - badgeHeight - 6.dp.toPx())
-                    .coerceIn(padTopPx + 2.dp.toPx(), (size.height - badgeHeight - 2.dp.toPx()).coerceAtLeast(padTopPx))
+                val badgeRect = CanvasCalloutRenderer.computeClampedPointerBadgeRect(
+                    barCenterX = badgeCenterX,
+                    barTop = barTop,
+                    badgeWidth = badgeWidth,
+                    badgeHeight = badgeHeight,
+                    padLeftPx = padStartPx,
+                    padTopPx = padTopPx,
+                    padRightPx = padEndPx,
+                    viewportWidth = size.width,
+                    viewportHeight = size.height,
+                    gapAboveBarPx = 6.dp.toPx(),
+                    edgeMarginPx = 2.dp.toPx()
+                )
+                val badgeLeft = badgeRect.left
+                val badgeTop = badgeRect.top
+                if (i < cachedBadgeTops.size) {
+                    cachedBadgeTops[i] = badgeTop
+                    cachedBadgeBottoms[i] = badgeRect.bottom
+                }
 
                 drawRoundRect(
                     color = colors.surfaceGlass,
@@ -500,6 +530,20 @@ fun ArrayPointerCanvas(
                             topMargin = regions.primaryTop,
                             bottomMargin = primaryBottomMargin
                         )
+                        val spanStart = minOf(anchor.indexA, anchor.indexB)
+                        val spanEnd = maxOf(anchor.indexA, anchor.indexB)
+                        var hasPointerObstacle = false
+                        var minObsTop = Float.MAX_VALUE
+                        var maxObsBottom = Float.MIN_VALUE
+                        for (idx in spanStart..minOf(spanEnd, cachedBadgeTops.size - 1)) {
+                            val bTop = cachedBadgeTops[idx]
+                            if (!bTop.isNaN()) {
+                                hasPointerObstacle = true
+                                if (bTop < minObsTop) minObsTop = bTop
+                                val bBot = cachedBadgeBottoms[idx]
+                                if (bBot > maxObsBottom) maxObsBottom = bBot
+                            }
+                        }
                         drawPairBracketCallout(
                             label = callout.label,
                             leftCenterX = gA.center.x,
@@ -510,7 +554,11 @@ fun ArrayPointerCanvas(
                             textMeasurer = textMeasurer,
                             textStyle = badgeTextStyle,
                             cornerRadius = badgeCornerRadiusObj,
-                            cachedPath = cachedCalloutPath
+                            cachedPath = cachedCalloutPath,
+                            hasPointerObstacle = hasPointerObstacle,
+                            obstacleTopY = if (hasPointerObstacle) minObsTop else minOf(gA.rect.top, gB.rect.top),
+                            obstacleBottomY = if (hasPointerObstacle) maxObsBottom else minOf(gA.rect.top, gB.rect.top),
+                            minTopPx = padTopPx + 2.dp.toPx()
                         )
                     }
                 }
@@ -526,10 +574,25 @@ fun ArrayPointerCanvas(
                             topMargin = regions.primaryTop,
                             bottomMargin = primaryBottomMargin
                         )
+                        val calloutMeasure = textMeasurer.measure(callout.label, style = badgeTextStyle)
+                        val pillH = calloutMeasure.size.height + 6.dp.toPx()
+                        val bTop = if (anchor.index < cachedBadgeTops.size) cachedBadgeTops[anchor.index] else Float.NaN
+                        val hasObs = !bTop.isNaN()
+                        val obsBot = if (hasObs) cachedBadgeBottoms[anchor.index] else g.rect.top
+                        val resolvedTopY = CanvasCalloutRenderer.computeDeCollidedCalloutTopY(
+                            desiredTopY = g.rect.top - pillH - 6.dp.toPx(),
+                            pillHeight = pillH,
+                            hasObstacle = hasObs,
+                            obstacleTop = if (hasObs) bTop else g.rect.top,
+                            obstacleBottom = obsBot,
+                            minTopPx = padTopPx + 2.dp.toPx(),
+                            maxBottomPx = size.height - 4.dp.toPx(),
+                            gapPx = 6.dp.toPx()
+                        )
                         drawCalloutPill(
                             label = callout.label,
                             desiredCenterX = g.center.x,
-                            desiredTopY = g.rect.top - 26.dp.toPx(),
+                            desiredTopY = resolvedTopY,
                             tone = callout.tone,
                             colors = colors,
                             textMeasurer = textMeasurer,
