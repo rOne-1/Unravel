@@ -146,8 +146,8 @@ class TwoPointersGenerator(
                     structureState = currentArrayState.copy(
                         sortedIndices = persistentSetOf(left, right)
                     ),
-                    activeLineIndex = 3,
-                    variableWatches = watches + VariableWatch("status", "FOUND", SemanticTone.RESOLVED_MINT),
+                    activeLineIndex = 2,
+                    variableWatches = watches,
                     hapticCue = HapticCue.SUCCESS_LOCK,
                     expectedUserAction = ExpectedAction.KeepAndAdvance,
                     narrative = StepNarrative(
@@ -167,7 +167,7 @@ class TwoPointersGenerator(
                 val nextLeft = left + 1
                 accumulator.emitFrame(
                     structureState = currentArrayState,
-                    activeLineIndex = 4,
+                    activeLineIndex = 2,
                     variableWatches = watches,
                     expectedUserAction = ExpectedAction.MovePointer("left", nextLeft),
                     narrative = StepNarrative(
@@ -209,7 +209,7 @@ class TwoPointersGenerator(
                 val nextRight = right - 1
                 accumulator.emitFrame(
                     structureState = currentArrayState,
-                    activeLineIndex = 5,
+                    activeLineIndex = 2,
                     variableWatches = watches,
                     expectedUserAction = ExpectedAction.MovePointer("right", nextRight),
                     narrative = StepNarrative(

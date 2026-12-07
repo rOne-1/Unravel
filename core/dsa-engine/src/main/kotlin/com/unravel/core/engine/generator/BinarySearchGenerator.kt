@@ -158,8 +158,8 @@ class BinarySearchGenerator(
                         activeSearchRange = mid..mid,
                         targetValue = target
                     ),
-                    activeLineIndex = 3,
-                    variableWatches = stepWatches + VariableWatch("status", "FOUND", SemanticTone.RESOLVED_MINT),
+                    activeLineIndex = 2,
+                    variableWatches = stepWatches,
                     hapticCue = HapticCue.SUCCESS_LOCK,
                     expectedUserAction = ExpectedAction.KeepAndAdvance,
                     narrative = StepNarrative(
@@ -188,7 +188,7 @@ class BinarySearchGenerator(
                         activeSearchRange = low..high,
                         targetValue = target
                     ),
-                    activeLineIndex = 4,
+                    activeLineIndex = 2,
                     variableWatches = stepWatches,
                     expectedUserAction = ExpectedAction.MovePointer("low", nextLow),
                     narrative = StepNarrative(
@@ -243,7 +243,7 @@ class BinarySearchGenerator(
                         activeSearchRange = low..high,
                         targetValue = target
                     ),
-                    activeLineIndex = 5,
+                    activeLineIndex = 2,
                     variableWatches = stepWatches,
                     expectedUserAction = ExpectedAction.MovePointer("high", nextHigh),
                     narrative = StepNarrative(

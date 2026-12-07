@@ -197,9 +197,6 @@ class DijkstraAStarGenerator(
             // Detect if another unvisited frontier entry tied on fScore
             val tiedPeer = pq.firstOrNull { !visited.contains(it.vertexId) && it.fScore == current.fScore && it.vertexId != currId }
 
-            frontier.remove(currId)
-            visited.add(currId)
-
             val currVertex = vertexMap[currId]
             val currName = vertexName(currVertex)
 
@@ -218,28 +215,27 @@ class DijkstraAStarGenerator(
                 }
             }
 
-            // Line 2: Expand minimum fScore node
+            // Line 2 (Pre-decision): Keep currId inside frontierIds (never pre-visited or pre-highlighted)
             accumulator.emitFrame(
                 structureState = state.copy(
                     frontierIds = frontier.toImmutableSet(),
                     visitedIds = visited.toImmutableSet(),
                     distanceMap = gScoreMap.toImmutableMap(),
                     heuristicMap = heuristicMap,
-                    shortestPathIds = persistentListOf(currId)
+                    shortestPathIds = persistentListOf()
                 ),
                 activeLineIndex = 2,
                 variableWatches = listOf(
-                    VariableWatch("expand", currName, SemanticTone.FOCUS_VIOLET),
-                    VariableWatch("g", current.gScore.toString(), SemanticTone.NEUTRAL),
-                    VariableWatch("h", current.hScore.toString(), SemanticTone.NEUTRAL),
-                    VariableWatch("f", current.fScore.toString(), SemanticTone.RESOLVED_MINT)
+                    VariableWatch("frontier", frontier.size.toString(), SemanticTone.FOCUS_VIOLET),
+                    VariableWatch("visited", visited.size.toString(), SemanticTone.NEUTRAL),
+                    VariableWatch("metric", if (aStarMode) "f = g + h" else "g", SemanticTone.NEUTRAL)
                 ),
                 hapticCue = HapticCue.TICK,
                 expectedUserAction = ExpectedAction.ExpandFrontierNode(currId),
                 narrative = StepNarrative(
                     category = StepActionCategory.DEQUEUE_POP,
-                    phaseTitle = "$modeTitle · EXPAND $currName",
-                    headline = "Expand $currName (${if (aStarMode) "${current.gScore}+${current.hScore}=${current.fScore}" else "g=${current.gScore}"})",
+                    phaseTitle = "$modeTitle · FRONTIER (${frontier.size} OPEN)",
+                    headline = "Evaluate open frontier (${frontier.size} candidate${if (frontier.size == 1) "" else "s"})",
                     causalReason = expandReason,
                     challengePrompt = "Which open frontier cell has minimum ${if (aStarMode) "f = g + h" else "cost g"}?",
                     challengeWrongHint = "$currName has minimum ${if (aStarMode) "f=${current.fScore} (h=${current.hScore})" else "g=${current.gScore}"}; break ties by h, row, col.",
@@ -252,6 +248,43 @@ class DijkstraAStarGenerator(
                     )
                 )
             )
+
+            frontier.remove(currId)
+            visited.add(currId)
+
+            // Post-pop expanded visual state (non-decision)
+            if (accumulator.frameCount < AlgorithmGenerator.MAX_FRAMES - 6) {
+                accumulator.emitFrame(
+                    structureState = state.copy(
+                        frontierIds = frontier.toImmutableSet(),
+                        visitedIds = visited.toImmutableSet(),
+                        distanceMap = gScoreMap.toImmutableMap(),
+                        heuristicMap = heuristicMap,
+                        shortestPathIds = persistentListOf(currId)
+                    ),
+                    activeLineIndex = 2,
+                    variableWatches = listOf(
+                        VariableWatch("expand", currName, SemanticTone.FOCUS_VIOLET),
+                        VariableWatch("g", current.gScore.toString(), SemanticTone.NEUTRAL),
+                        VariableWatch("h", current.hScore.toString(), SemanticTone.NEUTRAL),
+                        VariableWatch("f", current.fScore.toString(), SemanticTone.RESOLVED_MINT)
+                    ),
+                    hapticCue = HapticCue.NONE,
+                    narrative = StepNarrative(
+                        category = StepActionCategory.DEQUEUE_POP,
+                        phaseTitle = "$modeTitle · EXPAND $currName",
+                        headline = "Expanded $currName (${if (aStarMode) "${current.gScore}+${current.hScore}=${current.fScore}" else "g=${current.gScore}"})",
+                        causalReason = expandReason,
+                        canvasCallouts = persistentListOf(
+                            CanvasCallout(
+                                label = if (aStarMode) "${current.gScore}+${current.hScore}=${current.fScore}" else "g=${current.gScore}",
+                                anchor = CalloutAnchor.NodeId(currId),
+                                tone = SemanticTone.FOCUS_VIOLET
+                            )
+                        )
+                    )
+                )
+            }
 
             if (currId == targetId) {
                 targetFound = true

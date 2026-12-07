@@ -163,25 +163,23 @@ class GraphBfsDfsGenerator(
             while (queue.isNotEmpty() && accumulator.frameCount < AlgorithmGenerator.MAX_FRAMES - 4) {
                 accumulator.incComparisons()
                 val currId = queue.removeFirst()
-                frontier.remove(currId)
-                visited.add(currId)
 
                 val currVertex = vertexMap[currId]
                 val currLabel = vertexName(currVertex)
                 val currDist = hopDistances[currId] ?: 0
 
-                // Line 2: Dequeue oldest frontier cell
+                // Line 2 (Pre-decision): Keep currId in frontierIds before moving to visitedIds
                 accumulator.emitFrame(
                     structureState = state.copy(
                         frontierIds = frontier.toImmutableSet(),
                         visitedIds = visited.toImmutableSet(),
                         distanceMap = hopDistances.toImmutableMap(),
-                        shortestPathIds = persistentListOf(currId)
+                        shortestPathIds = persistentListOf()
                     ),
                     activeLineIndex = 2,
                     variableWatches = listOf(
-                        VariableWatch("dequeue", "$currLabel (d=$currDist)", SemanticTone.FOCUS_VIOLET),
-                        VariableWatch("queue", queue.size.toString(), SemanticTone.NEUTRAL),
+                        VariableWatch("frontier", frontier.size.toString(), SemanticTone.FOCUS_VIOLET),
+                        VariableWatch("layer", "d=$currDist", SemanticTone.NEUTRAL),
                         VariableWatch("visited", visited.size.toString(), SemanticTone.NEUTRAL)
                     ),
                     hapticCue = HapticCue.TICK,
@@ -189,7 +187,7 @@ class GraphBfsDfsGenerator(
                     narrative = StepNarrative(
                         category = StepActionCategory.DEQUEUE_POP,
                         phaseTitle = "BFS · LAYER d=$currDist",
-                        headline = "Dequeue $currLabel (hop distance $currDist) from Queue front",
+                        headline = "Evaluate BFS Queue front (hop distance $currDist)",
                         causalReason = "FIFO queue expands all distance-$currDist cells before any distance-${currDist + 1} cell.",
                         challengePrompt = "Which frontier cell is at the front of the BFS Queue (distance $currDist)?",
                         challengeWrongHint = "BFS expands the earliest enqueued cell $currLabel (clockwise Up->Right->Down->Left).",
@@ -198,6 +196,37 @@ class GraphBfsDfsGenerator(
                         )
                     )
                 )
+
+                frontier.remove(currId)
+                visited.add(currId)
+
+                // Post-dequeue expanded visual state (non-decision)
+                if (accumulator.frameCount < AlgorithmGenerator.MAX_FRAMES - 6) {
+                    accumulator.emitFrame(
+                        structureState = state.copy(
+                            frontierIds = frontier.toImmutableSet(),
+                            visitedIds = visited.toImmutableSet(),
+                            distanceMap = hopDistances.toImmutableMap(),
+                            shortestPathIds = persistentListOf(currId)
+                        ),
+                        activeLineIndex = 2,
+                        variableWatches = listOf(
+                            VariableWatch("dequeue", "$currLabel (d=$currDist)", SemanticTone.FOCUS_VIOLET),
+                            VariableWatch("queue", queue.size.toString(), SemanticTone.NEUTRAL),
+                            VariableWatch("visited", visited.size.toString(), SemanticTone.NEUTRAL)
+                        ),
+                        hapticCue = HapticCue.NONE,
+                        narrative = StepNarrative(
+                            category = StepActionCategory.DEQUEUE_POP,
+                            phaseTitle = "BFS · EXPAND $currLabel",
+                            headline = "Dequeued $currLabel (hop distance $currDist) from Queue front",
+                            causalReason = "FIFO queue expands all distance-$currDist cells before any distance-${currDist + 1} cell.",
+                            canvasCallouts = persistentListOf(
+                                CanvasCallout("d=$currDist", CalloutAnchor.NodeId(currId), SemanticTone.FOCUS_VIOLET)
+                            )
+                        )
+                    )
+                }
 
                 if (currId == targetId) {
                     targetFound = true
@@ -251,36 +280,37 @@ class GraphBfsDfsGenerator(
             while (stack.isNotEmpty() && accumulator.frameCount < AlgorithmGenerator.MAX_FRAMES - 4) {
                 accumulator.incComparisons()
                 val currId = stack.removeLast()
-                frontier.remove(currId)
 
-                if (visited.contains(currId)) continue
-                visited.add(currId)
+                if (visited.contains(currId)) {
+                    frontier.remove(currId)
+                    continue
+                }
                 val currVertex = vertexMap[currId]
                 val currLabel = vertexName(currVertex)
                 val currDist = hopDistances[currId] ?: 0
 
                 accumulator.updateMaxDepth(stack.size + 1)
 
-                // Line 2: Pop top of Stack
+                // Line 2 (Pre-decision): Keep currId in frontierIds before popping to visitedIds
                 accumulator.emitFrame(
                     structureState = state.copy(
                         frontierIds = frontier.toImmutableSet(),
                         visitedIds = visited.toImmutableSet(),
                         distanceMap = hopDistances.toImmutableMap(),
-                        shortestPathIds = persistentListOf(currId)
+                        shortestPathIds = persistentListOf()
                     ),
                     activeLineIndex = 2,
                     variableWatches = listOf(
-                        VariableWatch("pop", currLabel, SemanticTone.FOCUS_VIOLET),
-                        VariableWatch("stackSize", stack.size.toString(), SemanticTone.NEUTRAL),
+                        VariableWatch("frontier", frontier.size.toString(), SemanticTone.FOCUS_VIOLET),
+                        VariableWatch("stackSize", (stack.size + 1).toString(), SemanticTone.NEUTRAL),
                         VariableWatch("visited", visited.size.toString(), SemanticTone.NEUTRAL)
                     ),
                     hapticCue = HapticCue.TICK,
                     expectedUserAction = ExpectedAction.ExpandFrontierNode(currId),
                     narrative = StepNarrative(
                         category = StepActionCategory.DEQUEUE_POP,
-                        phaseTitle = "DFS · EXPLORE DEPTH ${stack.size + 1}",
-                        headline = "Pop $currLabel from Stack top (visited = ${visited.size})",
+                        phaseTitle = "DFS · STACK DEPTH ${stack.size + 1}",
+                        headline = "Evaluate DFS Stack top (${frontier.size} open)",
                         causalReason = "LIFO stack dives into the most recently pushed neighbor (clockwise Up->Right->Down->Left, so Left pops first).",
                         challengePrompt = "Which cell sits at the top of the DFS Stack for immediate exploration?",
                         challengeWrongHint = "DFS pops the most recently pushed unvisited cell ($currLabel) before backtracking.",
@@ -289,6 +319,37 @@ class GraphBfsDfsGenerator(
                         )
                     )
                 )
+
+                frontier.remove(currId)
+                visited.add(currId)
+
+                // Post-pop expanded visual state (non-decision)
+                if (accumulator.frameCount < AlgorithmGenerator.MAX_FRAMES - 6) {
+                    accumulator.emitFrame(
+                        structureState = state.copy(
+                            frontierIds = frontier.toImmutableSet(),
+                            visitedIds = visited.toImmutableSet(),
+                            distanceMap = hopDistances.toImmutableMap(),
+                            shortestPathIds = persistentListOf(currId)
+                        ),
+                        activeLineIndex = 2,
+                        variableWatches = listOf(
+                            VariableWatch("pop", currLabel, SemanticTone.FOCUS_VIOLET),
+                            VariableWatch("stackSize", stack.size.toString(), SemanticTone.NEUTRAL),
+                            VariableWatch("visited", visited.size.toString(), SemanticTone.NEUTRAL)
+                        ),
+                        hapticCue = HapticCue.NONE,
+                        narrative = StepNarrative(
+                            category = StepActionCategory.DEQUEUE_POP,
+                            phaseTitle = "DFS · EXPLORE DEPTH ${stack.size + 1}",
+                            headline = "Popped $currLabel from Stack top (visited = ${visited.size})",
+                            causalReason = "LIFO stack dives into the most recently pushed neighbor (clockwise Up->Right->Down->Left, so Left pops first).",
+                            canvasCallouts = persistentListOf(
+                                CanvasCallout("POP $currLabel", CalloutAnchor.NodeId(currId), SemanticTone.FOCUS_VIOLET)
+                            )
+                        )
+                    )
+                }
 
                 if (currId == targetId) {
                     targetFound = true
