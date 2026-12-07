@@ -126,4 +126,49 @@ class Cluster1GeneratorsTest {
         val foundIndex = lastFrame.codeSync.variableBindings["result"]?.toInt()
         assertEquals(-1, foundIndex)
     }
+
+    @Test
+    fun `Cluster 1 generators emit non-blank narratives and challenge diagnostics on every frame`() {
+        val state = InputPresetGenerator.generateInitialState(InputPreset.RANDOM, size = 10, seed = 42L)
+        val traces = listOf(
+            TwoPointersGenerator().generateFrames(state, "two_pointers_converge"),
+            TwoPointersGenerator().generateFrames(state, "two_pointers_missing"),
+            SlidingWindowGenerator(windowSize = 3).generateFrames(state),
+            BinarySearchGenerator().generateFrames(state, "binary_search_present"),
+            BinarySearchGenerator().generateFrames(state, "binary_search_missing")
+        )
+        for (frames in traces) {
+            assertTrue(frames.isNotEmpty())
+            for (frame in frames) {
+                assertTrue(frame.narrative.headline.isNotBlank(), "Blank headline at step ${frame.stepIndex}")
+                assertTrue(frame.narrative.causalReason.isNotBlank(), "Blank causalReason at step ${frame.stepIndex}")
+                if (frame.expectedUserAction != null) {
+                    assertNotNull(frame.narrative.challengePrompt, "Missing challengePrompt at step ${frame.stepIndex}")
+                    assertNotNull(frame.narrative.challengeWrongHint, "Missing challengeWrongHint at step ${frame.stepIndex}")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `BinarySearch activeSearchRange shrinks cumulatively without un-discarding opposite half`() {
+        val state = InputPresetGenerator.generateInitialState(InputPreset.RANDOM, size = 12, seed = 77L)
+        val frames = BinarySearchGenerator().generateFrames(state, "binary_search_missing")
+        var prevLow = 0
+        var prevHigh = 11
+        var sawLeftShrink = false
+        var sawRightShrink = false
+        for (frame in frames) {
+            val arrayState = frame.structureState as VisualStructureState.ArrayState
+            assertNotNull(arrayState.targetValue)
+            val active = arrayState.activeSearchRange ?: continue
+            assertTrue(active.first >= prevLow, "activeSearchRange.first regressed: ${active.first} < $prevLow")
+            assertTrue(active.last <= prevHigh, "activeSearchRange.last regressed: ${active.last} > $prevHigh")
+            if (active.first > prevLow) sawLeftShrink = true
+            if (active.last < prevHigh) sawRightShrink = true
+            prevLow = active.first
+            prevHigh = active.last
+        }
+        assertTrue(sawLeftShrink || sawRightShrink, "Expected activeSearchRange to narrow during search")
+    }
 }
