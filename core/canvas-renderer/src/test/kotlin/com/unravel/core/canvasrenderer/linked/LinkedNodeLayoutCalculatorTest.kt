@@ -100,4 +100,53 @@ class LinkedNodeLayoutCalculatorTest {
         assertEquals(p1.x, p2.x, 0.01f, "Vertical stack X positions should be aligned")
         assertTrue(p1.y > p2.y, "Top node index 0 is at base, index 1 stacked higher")
     }
+
+    @Test
+    @DisplayName("Safe viewport: Linear, Floyd Orbital, and Vertical Stack stay strictly in-bounds at 600dp and 220dp")
+    fun testLinkedSafeViewportBoundsAtStandardAndCompactHeights() {
+        val ids = List(5) { Uuid.random() }
+        val linearState = LinkedNodeState(
+            nodes = persistentListOf(
+                LinkedNode(id = ids[0], value = 10, nextId = ids[1]),
+                LinkedNode(id = ids[1], value = 20, nextId = ids[2]),
+                LinkedNode(id = ids[2], value = 30, nextId = ids[3]),
+                LinkedNode(id = ids[3], value = 40, nextId = ids[4]),
+                LinkedNode(id = ids[4], value = 50, nextId = null)
+            ),
+            pointers = persistentMapOf("head" to ids[0].toString()),
+            severedLinkIds = kotlinx.collections.immutable.persistentSetOf("${ids[0]}->${ids[1]}")
+        )
+        val stackState = linearState.copy(pointers = persistentMapOf("top" to ids[0].toString()))
+        val cycleState = LinkedNodeState(
+            nodes = persistentListOf(
+                LinkedNode(id = ids[0], value = 10, nextId = ids[1]),
+                LinkedNode(id = ids[1], value = 20, nextId = ids[2]),
+                LinkedNode(id = ids[2], value = 30, nextId = ids[3]),
+                LinkedNode(id = ids[3], value = 40, nextId = ids[1])
+            ),
+            isCycleDetected = true
+        )
+
+        for (height in listOf(600f, 220f)) {
+            for (st in listOf(linearState, stackState, cycleState)) {
+                val res = LinkedNodeLayoutCalculator.calculateLayout(
+                    state = st,
+                    width = 360f,
+                    height = height,
+                    padLeft = 8f,
+                    padTop = 8f,
+                    padRight = 8f,
+                    padBottom = 8f
+                )
+                for ((_, pos) in res.nodePositions) {
+                    assertTrue(pos.x - res.nodeRadius >= 8f, "Left clipped in ${res.mode} @ $height")
+                    assertTrue(pos.x + res.nodeRadius <= 352f, "Right clipped in ${res.mode} @ $height")
+                    assertTrue(pos.y - res.nodeRadius >= 8f, "Top clipped in ${res.mode} @ $height")
+                    assertTrue(pos.y + res.nodeRadius <= height - 8f, "Bottom clipped in ${res.mode} @ $height")
+                }
+            }
+        }
+        val linearRes = LinkedNodeLayoutCalculator.calculateLayout(linearState, 360f, 220f)
+        assertEquals(1, linearRes.severedLinks.size, "Severed link geometry must be computed")
+    }
 }

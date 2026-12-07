@@ -1,36 +1,32 @@
 package com.unravel.core.canvasrenderer.array
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
 import com.unravel.core.canvasrenderer.interpolator.ParabolicArcInterpolator
-import com.unravel.core.designsystem.theme.CanvasVoid
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.ArrayNode
 import com.unravel.core.engine.model.HapticCue
@@ -43,7 +39,8 @@ import kotlin.math.abs
 
 /**
  * Primary high-frame-rate Canvas rendering animated array bars, pointer badges,
- * sliding window overlays, and direct-edit touch interactions.
+ * sliding window overlays, auxiliary merge staging row, cumulative search-range dimming,
+ * and direct-edit / pointer-drag touch interactions.
  *
  * Adheres strictly to the ZERO-ALLOCATION rule during `onDraw` passes by caching
  * paths, measurements, and geometry calculations.
@@ -55,22 +52,34 @@ fun ArrayPointerCanvas(
     swapProgress: Float? = null,
     onValueChange: ((index: Int, newValue: Int) -> Unit)? = null,
     onSwap: ((indexA: Int, indexB: Int) -> Unit)? = null,
-    onBarTap: ((index: Int) -> Unit)? = null
+    onBarTap: ((index: Int) -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    onPointerDrag: ((pointerName: String, targetIndex: Int) -> Unit)? = null
 ) {
     val hapticEngine = LocalHapticEngine.current
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
 
-    val horizontalPaddingPx = with(density) { 16.dp.toPx() }
-    val topMarginPx = with(density) { 56.dp.toPx() }
-    val bottomMarginPx = with(density) { 46.dp.toPx() }
+    val padStartPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
+    val padEndPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
+    val padTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+    val padBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+
+    val baseHorizontalPaddingPx = with(density) { 16.dp.toPx() } + maxOf(padStartPx, padEndPx)
+    val baseTopMarginPx = with(density) { 40.dp.toPx() } + padTopPx
+    val baseBottomMarginPx = with(density) { 38.dp.toPx() } + padBottomPx
     val cornerRadiusPx = with(density) { 4.dp.toPx() }
-    val arcHeightPx = with(density) { 48.dp.toPx() }
+    val arcHeightPx = with(density) { 44.dp.toPx() }
     val badgeCornerRadius = with(density) { 4.dp.toPx() }
     val badgeCornerRadiusObj = remember(badgeCornerRadius) { CornerRadius(badgeCornerRadius, badgeCornerRadius) }
+    val windowCornerRadiusObj = remember(density) {
+        val r = with(density) { 8.dp.toPx() }
+        CornerRadius(r, r)
+    }
 
-    // Pre-allocated reusable path to guarantee zero heap allocations in onDraw
+    // Pre-allocated reusable paths to guarantee zero heap allocations in onDraw
     val cachedBarPath = remember { Path() }
     val cachedBadgePath = remember { Path() }
     val textMeasurer = rememberTextMeasurer()
@@ -84,6 +93,9 @@ fun ArrayPointerCanvas(
     }
     val badgeTextStyle = remember(colors.textPrimary, typography.hudMicroLabel) {
         typography.hudMicroLabel.copy(color = colors.textPrimary)
+    }
+    val auxHeaderStyle = remember(colors.electricVioletBright, typography.hudMicroLabel) {
+        typography.hudMicroLabel.copy(color = colors.electricVioletBright)
     }
 
     // Group pointers by index for efficient badge lookup
@@ -108,23 +120,27 @@ fun ArrayPointerCanvas(
 
     val items = arrayState.items
     val itemCount = items.size
-    val maxValue = remember(items) {
-        items.maxOfOrNull { it.value }?.coerceAtLeast(1) ?: 1
+    val auxItems = arrayState.auxiliaryItems
+    val maxValue = remember(items, auxItems) {
+        val primaryMax = items.maxOfOrNull { it.value } ?: 1
+        val auxMax = auxItems.maxOfOrNull { it.value } ?: 1
+        maxOf(primaryMax, auxMax, 1)
     }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(itemCount) {
+            .pointerInput(itemCount, pointersByIndex, onPointerDrag, onSwap, onValueChange, onBarTap) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val draggedIndex = ArrayCanvasLayoutCalculator.calculateIndexFromX(
                         touchX = down.position.x,
                         itemCount = itemCount,
                         canvasWidth = size.width.toFloat(),
-                        horizontalPadding = horizontalPaddingPx
+                        horizontalPadding = baseHorizontalPaddingPx
                     )
                     val startValue = items.getOrNull(draggedIndex)?.value ?: 0
+                    val draggedPointerName = pointersByIndex[draggedIndex]?.firstOrNull()
                     var lastReportedValue = startValue
                     var totalDragX = 0f
                     var totalDragY = 0f
@@ -142,14 +158,19 @@ fun ArrayPointerCanvas(
                             } else {
                                 if (abs(totalDragX) > abs(totalDragY) && abs(totalDragX) > 24f && draggedIndex in 0 until itemCount) {
                                     val targetIndex = ArrayCanvasLayoutCalculator.calculateIndexFromX(
-                                        touchX = horizontalPaddingPx + (draggedIndex + 0.5f) * ((size.width - 2f * horizontalPaddingPx) / itemCount) + totalDragX,
+                                        touchX = baseHorizontalPaddingPx + (draggedIndex + 0.5f) * ((size.width - 2f * baseHorizontalPaddingPx) / itemCount) + totalDragX,
                                         itemCount = itemCount,
                                         canvasWidth = size.width.toFloat(),
-                                        horizontalPadding = horizontalPaddingPx
+                                        horizontalPadding = baseHorizontalPaddingPx
                                     )
                                     if (targetIndex != draggedIndex && targetIndex in 0 until itemCount) {
-                                        onSwap?.invoke(draggedIndex, targetIndex)
-                                        hapticEngine.performHaptic(HapticCue.SWAP_THUD)
+                                        if (onPointerDrag != null && draggedPointerName != null) {
+                                            onPointerDrag.invoke(draggedPointerName, targetIndex)
+                                            hapticEngine.performHaptic(HapticCue.TICK)
+                                        } else {
+                                            onSwap?.invoke(draggedIndex, targetIndex)
+                                            hapticEngine.performHaptic(HapticCue.SWAP_THUD)
+                                        }
                                     }
                                 }
                             }
@@ -183,6 +204,20 @@ fun ArrayPointerCanvas(
     ) {
         if (itemCount == 0) return@Canvas
 
+        // Adaptive compact viewport margins so 220dp height never clips labels or badges
+        val isCompactHeight = size.height < 260.dp.toPx()
+        val topMarginPx = if (isCompactHeight) minOf(baseTopMarginPx, 28.dp.toPx() + padTopPx) else baseTopMarginPx
+        val bottomMarginPx = if (isCompactHeight) minOf(baseBottomMarginPx, 30.dp.toPx() + padBottomPx) else baseBottomMarginPx
+
+        val hasAux = auxItems.isNotEmpty()
+        val regions = ArrayCanvasLayoutCalculator.calculateVerticalRegions(
+            canvasHeight = size.height,
+            topMargin = topMarginPx,
+            bottomMargin = bottomMarginPx,
+            hasAuxiliaryRow = hasAux
+        )
+        val primaryBottomMargin = size.height - regions.primaryBottom
+
         // 1. Draw Sliding Window Overlay (if active)
         val windowRange = arrayState.windowRange
         if (windowRange != null) {
@@ -190,24 +225,22 @@ fun ArrayPointerCanvas(
                 windowRange = windowRange,
                 itemCount = itemCount,
                 canvasSize = size,
-                horizontalPadding = horizontalPaddingPx,
-                topMargin = topMarginPx,
-                bottomMargin = bottomMarginPx
+                horizontalPadding = baseHorizontalPaddingPx,
+                topMargin = regions.primaryTop,
+                bottomMargin = primaryBottomMargin
             )
             if (windowBounds != null) {
-                // Translucent fill
                 drawRoundRect(
                     color = colors.electricVioletDeep.copy(alpha = 0.18f),
                     topLeft = Offset(windowBounds.left, windowBounds.top),
                     size = Size(windowBounds.width, windowBounds.height),
-                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                    cornerRadius = windowCornerRadiusObj
                 )
-                // Crisp border
                 drawRoundRect(
                     color = colors.electricVioletBright,
                     topLeft = Offset(windowBounds.left, windowBounds.top),
                     size = Size(windowBounds.width, windowBounds.height),
-                    cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                    cornerRadius = windowCornerRadiusObj,
                     style = Stroke(width = 1.5.dp.toPx())
                 )
             }
@@ -217,7 +250,7 @@ fun ArrayPointerCanvas(
         val mutatingList = arrayState.mutatingIndices.sorted()
         val isSwappingPair = mutatingList.size == 2
 
-        // 2. Draw Array Bars
+        // 2. Draw Primary Array Bars
         for (i in 0 until itemCount) {
             val item = items[i]
             val baseGeom = ArrayCanvasLayoutCalculator.calculateBarGeometry(
@@ -226,12 +259,11 @@ fun ArrayPointerCanvas(
                 maxValue = maxValue,
                 itemCount = itemCount,
                 canvasSize = size,
-                horizontalPadding = horizontalPaddingPx,
-                topMargin = topMarginPx,
-                bottomMargin = bottomMarginPx
+                horizontalPadding = baseHorizontalPaddingPx,
+                topMargin = regions.primaryTop,
+                bottomMargin = primaryBottomMargin
             )
 
-            // Calculate translation offset if participating in parabolic swap
             var offsetX = 0f
             var offsetY = 0f
 
@@ -243,16 +275,16 @@ fun ArrayPointerCanvas(
                     maxValue = maxValue,
                     itemCount = itemCount,
                     canvasSize = size,
-                    horizontalPadding = horizontalPaddingPx,
-                    topMargin = topMarginPx,
-                    bottomMargin = bottomMarginPx
+                    horizontalPadding = baseHorizontalPaddingPx,
+                    topMargin = regions.primaryTop,
+                    bottomMargin = primaryBottomMargin
                 )
 
                 val interpolatedPos = ParabolicArcInterpolator.calculatePosition(
                     sourceCenter = baseGeom.center,
                     targetCenter = targetGeom.center,
                     progress = effectiveSwapProgress,
-                    arcHeight = arcHeightPx
+                    arcHeight = if (isCompactHeight) arcHeightPx * 0.55f else arcHeightPx
                 )
                 offsetX = interpolatedPos.x - baseGeom.center.x
                 offsetY = interpolatedPos.y - baseGeom.center.y
@@ -264,68 +296,67 @@ fun ArrayPointerCanvas(
                 mutatingIndices = arrayState.mutatingIndices,
                 sortedIndices = arrayState.sortedIndices,
                 discardedRange = arrayState.discardedRange,
-                colors = colors
+                colors = colors,
+                activeSearchRange = arrayState.activeSearchRange
             )
 
-            // Draw bar with rounded top corners via cachedPath (Zero allocations in onDraw)
             val barLeft = baseGeom.rect.left + offsetX
             val barRight = baseGeom.rect.right + offsetX
-            val barTop = baseGeom.rect.top + offsetY
+            val barTop = (baseGeom.rect.top + offsetY).coerceAtLeast(padTopPx)
             val barBottom = baseGeom.rect.bottom + offsetY
+            val clampedCorner = minOf(cornerRadiusPx, (barBottom - barTop) / 2f, (barRight - barLeft) / 2f).coerceAtLeast(0f)
 
             cachedBarPath.reset()
             cachedBarPath.moveTo(barLeft, barBottom)
-            cachedBarPath.lineTo(barLeft, barTop + cornerRadiusPx)
-            cachedBarPath.quadraticTo(barLeft, barTop, barLeft + cornerRadiusPx, barTop)
-            cachedBarPath.lineTo(barRight - cornerRadiusPx, barTop)
-            cachedBarPath.quadraticTo(barRight, barTop, barRight, barTop + cornerRadiusPx)
+            cachedBarPath.lineTo(barLeft, barTop + clampedCorner)
+            cachedBarPath.quadraticTo(barLeft, barTop, barLeft + clampedCorner, barTop)
+            cachedBarPath.lineTo(barRight - clampedCorner, barTop)
+            cachedBarPath.quadraticTo(barRight, barTop, barRight, barTop + clampedCorner)
             cachedBarPath.lineTo(barRight, barBottom)
             cachedBarPath.close()
 
             drawPath(path = cachedBarPath, color = barColor)
 
-            // 3. Draw Monospace Value Label below baseline
-            val valueStr = item.value.toString()
-            val valueLayout = textMeasurer.measure(valueStr, style = valueTextStyle)
-            val valueX = ((barLeft + barRight) / 2f) - (valueLayout.size.width / 2f)
-            val valueY = baseGeom.rect.bottom + 4.dp.toPx()
+            // 3. Draw Monospace Value Label below baseline (strictly clamped inside canvas)
+            val valueLayout = textMeasurer.measure(item.value.toString(), style = valueTextStyle)
+            val valueX = (((barLeft + barRight) / 2f) - (valueLayout.size.width / 2f))
+                .coerceIn(0f, (size.width - valueLayout.size.width).coerceAtLeast(0f))
+            val valueY = (baseGeom.rect.bottom + 2.dp.toPx())
+                .coerceAtMost((size.height - valueLayout.size.height).coerceAtLeast(0f))
 
-            drawText(
-                textLayoutResult = valueLayout,
-                topLeft = Offset(valueX, valueY)
-            )
+            drawText(textLayoutResult = valueLayout, topLeft = Offset(valueX, valueY))
 
-            // 4. Draw Monospace Index Label below value
-            val indexStr = i.toString()
-            val indexLayout = textMeasurer.measure(indexStr, style = indexTextStyle)
-            val indexX = ((barLeft + barRight) / 2f) - (indexLayout.size.width / 2f)
-            val indexY = valueY + valueLayout.size.height + 1.dp.toPx()
+            // 4. Draw Monospace Index Label below value (when vertical room allows)
+            if (!hasAux) {
+                val indexLayout = textMeasurer.measure(i.toString(), style = indexTextStyle)
+                val indexY = valueY + valueLayout.size.height + 1.dp.toPx()
+                if (indexY + indexLayout.size.height <= size.height) {
+                    val indexX = (((barLeft + barRight) / 2f) - (indexLayout.size.width / 2f))
+                        .coerceIn(0f, (size.width - indexLayout.size.width).coerceAtLeast(0f))
+                    drawText(textLayoutResult = indexLayout, topLeft = Offset(indexX, indexY))
+                }
+            }
 
-            drawText(
-                textLayoutResult = indexLayout,
-                topLeft = Offset(indexX, indexY)
-            )
-
-            // 5. Draw Floating Pointer Badges above bar
+            // 5. Draw Floating Pointer Badges above bar (strictly clamped inside [0, width] x [0, height])
             val pointers = pointersByIndex[i]
             if (pointers != null && pointers.isNotEmpty()) {
                 val badgeText = pointers.joinToString(separator = ",")
                 val badgeLayout = textMeasurer.measure(badgeText, style = badgeTextStyle)
 
-                val badgeWidth = badgeLayout.size.width + 12.dp.toPx()
-                val badgeHeight = badgeLayout.size.height + 6.dp.toPx()
+                val badgeWidth = badgeLayout.size.width + 10.dp.toPx()
+                val badgeHeight = badgeLayout.size.height + 4.dp.toPx()
                 val badgeCenterX = (barLeft + barRight) / 2f
-                val badgeLeft = badgeCenterX - (badgeWidth / 2f)
-                val badgeTop = (barTop - badgeHeight - 8.dp.toPx()).coerceAtLeast(4.dp.toPx())
+                val badgeLeft = (badgeCenterX - (badgeWidth / 2f))
+                    .coerceIn(2.dp.toPx(), (size.width - badgeWidth - 2.dp.toPx()).coerceAtLeast(2.dp.toPx()))
+                val badgeTop = (barTop - badgeHeight - 6.dp.toPx())
+                    .coerceIn(padTopPx + 2.dp.toPx(), (size.height - badgeHeight - 2.dp.toPx()).coerceAtLeast(padTopPx))
 
-                // Draw badge pill background
                 drawRoundRect(
                     color = colors.surfaceGlass,
                     topLeft = Offset(badgeLeft, badgeTop),
                     size = Size(badgeWidth, badgeHeight),
                     cornerRadius = badgeCornerRadiusObj
                 )
-                // Draw badge border
                 drawRoundRect(
                     color = colors.electricVioletBright,
                     topLeft = Offset(badgeLeft, badgeTop),
@@ -334,28 +365,83 @@ fun ArrayPointerCanvas(
                     style = Stroke(width = 1.dp.toPx())
                 )
 
-                // Draw pointer downward caret
-                val caretBottom = badgeTop + badgeHeight + 4.dp.toPx()
+                val caretCenterX = badgeCenterX.coerceIn(badgeLeft + 6.dp.toPx(), badgeLeft + badgeWidth - 6.dp.toPx())
+                val caretBottom = (badgeTop + badgeHeight + 4.dp.toPx()).coerceAtMost(size.height)
                 cachedBadgePath.reset()
-                cachedBadgePath.moveTo(badgeCenterX - 4.dp.toPx(), badgeTop + badgeHeight)
-                cachedBadgePath.lineTo(badgeCenterX + 4.dp.toPx(), badgeTop + badgeHeight)
-                cachedBadgePath.lineTo(badgeCenterX, caretBottom)
+                cachedBadgePath.moveTo(caretCenterX - 3.5.dp.toPx(), badgeTop + badgeHeight)
+                cachedBadgePath.lineTo(caretCenterX + 3.5.dp.toPx(), badgeTop + badgeHeight)
+                cachedBadgePath.lineTo(caretCenterX, caretBottom)
                 cachedBadgePath.close()
                 drawPath(path = cachedBadgePath, color = colors.electricVioletBright)
 
-                // Draw badge label text
                 drawText(
                     textLayoutResult = badgeLayout,
-                    topLeft = Offset(badgeLeft + 6.dp.toPx(), badgeTop + 3.dp.toPx())
+                    topLeft = Offset(badgeLeft + 5.dp.toPx(), badgeTop + 2.dp.toPx())
                 )
+            }
+        }
+
+        // 6. Draw Auxiliary Merge Staging Row (when MergeSort populates auxiliaryItems)
+        if (hasAux && regions.auxiliaryTop != null && regions.auxiliaryBottom != null) {
+            val auxTop = regions.auxiliaryTop
+            val auxBottom = regions.auxiliaryBottom
+            val auxBottomMargin = size.height - auxBottom
+
+            // Subtle divider + AUX STAGING label
+            drawLine(
+                color = colors.surfaceGlassBorder,
+                start = Offset(baseHorizontalPaddingPx, auxTop - 2.dp.toPx()),
+                end = Offset(size.width - baseHorizontalPaddingPx, auxTop - 2.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
+            )
+            val auxLabel = textMeasurer.measure("MERGE STAGING (${auxItems.size})", style = auxHeaderStyle)
+            drawText(
+                textLayoutResult = auxLabel,
+                topLeft = Offset(baseHorizontalPaddingPx, auxTop + 1.dp.toPx())
+            )
+
+            val auxBarsTop = auxTop + auxLabel.size.height + 2.dp.toPx()
+            if (auxBottom > auxBarsTop + 4f) {
+                for (k in auxItems.indices) {
+                    val auxNode = auxItems[k]
+                    val auxGeom = ArrayCanvasLayoutCalculator.calculateBarGeometry(
+                        index = k,
+                        value = auxNode.value,
+                        maxValue = maxValue,
+                        itemCount = maxOf(auxItems.size, itemCount),
+                        canvasSize = size,
+                        horizontalPadding = baseHorizontalPaddingPx,
+                        topMargin = auxBarsTop,
+                        bottomMargin = auxBottomMargin,
+                        minBarHeight = 8f
+                    )
+                    val aLeft = auxGeom.rect.left
+                    val aRight = auxGeom.rect.right
+                    val aTop = auxGeom.rect.top
+                    val aBottom = auxGeom.rect.bottom
+                    val aCorner = minOf(cornerRadiusPx, (aBottom - aTop) / 2f, (aRight - aLeft) / 2f).coerceAtLeast(0f)
+
+                    cachedBarPath.reset()
+                    cachedBarPath.moveTo(aLeft, aBottom)
+                    cachedBarPath.lineTo(aLeft, aTop + aCorner)
+                    cachedBarPath.quadraticTo(aLeft, aTop, aLeft + aCorner, aTop)
+                    cachedBarPath.lineTo(aRight - aCorner, aTop)
+                    cachedBarPath.quadraticTo(aRight, aTop, aRight, aTop + aCorner)
+                    cachedBarPath.lineTo(aRight, aBottom)
+                    cachedBarPath.close()
+
+                    drawPath(path = cachedBarPath, color = colors.neonMint.copy(alpha = 0.85f))
+
+                    val valLayout = textMeasurer.measure(auxNode.value.toString(), style = indexTextStyle)
+                    val vX = (((aLeft + aRight) / 2f) - (valLayout.size.width / 2f))
+                        .coerceIn(0f, (size.width - valLayout.size.width).coerceAtLeast(0f))
+                    val vY = (aBottom + 2.dp.toPx()).coerceAtMost((size.height - valLayout.size.height).coerceAtLeast(0f))
+                    drawText(textLayoutResult = valLayout, topLeft = Offset(vX, vY))
+                }
             }
         }
     }
 }
-
-// ======================================================================================
-// Previews for Jetpack Compose & Roborazzi
-// ======================================================================================
 
 @Preview(name = "ArrayPointerCanvas - Neutral State", showBackground = true, backgroundColor = 0xFF0B0E14)
 @Composable
@@ -371,49 +457,6 @@ private fun ArrayPointerCanvasPreview_Neutral() {
         )
         ArrayPointerCanvas(
             arrayState = VisualStructureState.ArrayState(items = sampleItems)
-        )
-    }
-}
-
-@Preview(name = "ArrayPointerCanvas - Active Comparing", showBackground = true, backgroundColor = 0xFF0B0E14)
-@Composable
-private fun ArrayPointerCanvasPreview_ActiveComparing() {
-    UnravelTheme {
-        val sampleItems = persistentListOf(
-            ArrayNode(value = 12),
-            ArrayNode(value = 45),
-            ArrayNode(value = 28),
-            ArrayNode(value = 76),
-            ArrayNode(value = 54)
-        )
-        ArrayPointerCanvas(
-            arrayState = VisualStructureState.ArrayState(
-                items = sampleItems,
-                activeIndices = persistentSetOf(1, 2),
-                pointers = persistentMapOf("i" to 1, "j" to 2)
-            )
-        )
-    }
-}
-
-@Preview(name = "ArrayPointerCanvas - Swapping Trajectory", showBackground = true, backgroundColor = 0xFF0B0E14)
-@Composable
-private fun ArrayPointerCanvasPreview_Swapping() {
-    UnravelTheme {
-        val sampleItems = persistentListOf(
-            ArrayNode(value = 30),
-            ArrayNode(value = 90),
-            ArrayNode(value = 10),
-            ArrayNode(value = 70)
-        )
-        ArrayPointerCanvas(
-            arrayState = VisualStructureState.ArrayState(
-                items = sampleItems,
-                mutatingIndices = persistentSetOf(1, 2),
-                sortedIndices = persistentSetOf(3),
-                pointers = persistentMapOf("pivot" to 3)
-            ),
-            swapProgress = 0.5f
         )
     }
 }

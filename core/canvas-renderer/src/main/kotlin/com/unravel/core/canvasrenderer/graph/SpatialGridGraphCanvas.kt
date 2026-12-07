@@ -5,6 +5,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,40 +15,102 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
-import com.unravel.core.designsystem.theme.CanvasVoid
-import com.unravel.core.designsystem.theme.CoralFlame
-import com.unravel.core.designsystem.theme.ElectricVioletBright
-import com.unravel.core.designsystem.theme.ElectricVioletDeep
-import com.unravel.core.designsystem.theme.NeonMint
-import com.unravel.core.designsystem.theme.StructuralSlate
-import com.unravel.core.designsystem.theme.StructuralSlateMuted
-import com.unravel.core.designsystem.theme.SurfaceGlass
-import com.unravel.core.designsystem.theme.SurfaceGlassBorder
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.layout.GraphLayoutEngine
 import com.unravel.core.engine.model.SpatialMode
 import com.unravel.core.engine.model.VisualStructureState.SpatialGridGraphState
-import kotlinx.collections.immutable.toImmutableSet
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * High-performance Compose Canvas rendering 2D obstacle grid mazes, free-vertex graphs,
- * BFS wavefront expansion rings, and NeonMint shortest path thread tightening.
+ * Pure safe-viewport layout calculator for [SpatialGridGraphCanvas].
+ * Guarantees 100% of grid cells and free-graph vertices fit inside `[padLeft..width-padRight] x [padTop..height-padBottom]`
+ * at both standard (600dp) and compact (220dp) heights.
+ */
+object SpatialGridLayoutCalculator {
+
+    data class GridMetrics(
+        val rows: Int,
+        val cols: Int,
+        val cellSize: Float,
+        val originX: Float,
+        val originY: Float
+    ) {
+        fun cellRect(row: Int, col: Int, insetPx: Float = 2f): Rect {
+            val left = originX + col * cellSize + insetPx
+            val top = originY + row * cellSize + insetPx
+            val side = (cellSize - insetPx * 2f).coerceAtLeast(1f)
+            return Rect(left, top, left + side, top + side)
+        }
+
+        fun cellAt(offset: Offset): Pair<Int, Int>? {
+            if (cellSize <= 0f) return null
+            val col = ((offset.x - originX) / cellSize).toInt()
+            val row = ((offset.y - originY) / cellSize).toInt()
+            return if (row in 0 until rows && col in 0 until cols) Pair(row, col) else null
+        }
+    }
+
+    fun calculateGridMetrics(
+        state: SpatialGridGraphState,
+        width: Float,
+        height: Float,
+        padLeft: Float = 0f,
+        padTop: Float = 0f,
+        padRight: Float = 0f,
+        padBottom: Float = 0f,
+        baseMargin: Float = 12f
+    ): GridMetrics {
+        val rows = max(1, (state.vertices.maxOfOrNull { it.gridRow } ?: 0) + 1)
+        val cols = max(1, (state.vertices.maxOfOrNull { it.gridCol } ?: 0) + 1)
+        val safeW = (width - padLeft - padRight - baseMargin * 2f).coerceAtLeast(1f)
+        val safeH = (height - padTop - padBottom - baseMargin * 2f).coerceAtLeast(1f)
+        val cellSize = min(safeW / cols, safeH / rows).coerceAtLeast(1f)
+        val originX = padLeft + baseMargin + (safeW - cols * cellSize) / 2f
+        val originY = padTop + baseMargin + (safeH - rows * cellSize) / 2f
+        return GridMetrics(rows = rows, cols = cols, cellSize = cellSize, originX = originX, originY = originY)
+    }
+
+    fun calculateFreeVertexPosition(
+        normX: Float,
+        normY: Float,
+        width: Float,
+        height: Float,
+        radius: Float,
+        padLeft: Float = 0f,
+        padTop: Float = 0f,
+        padRight: Float = 0f,
+        padBottom: Float = 0f
+    ): Offset {
+        val minX = (padLeft + radius + 4f).coerceAtMost(width / 2f)
+        val maxX = (width - padRight - radius - 4f).coerceAtLeast(minX)
+        val minY = (padTop + radius + 4f).coerceAtMost(height / 2f)
+        val maxY = (height - padBottom - radius - 4f).coerceAtLeast(minY)
+        return Offset(
+            x = (minX + normX.coerceIn(0f, 1f) * (maxX - minX)).coerceIn(minX, maxX),
+            y = (minY + normY.coerceIn(0f, 1f) * (maxY - minY)).coerceIn(minY, maxY)
+        )
+    }
+}
+
+/**
+ * High-performance Compose Canvas rendering 2D obstacle grid mazes (with diagonal obstacle hatching,
+ * explicit `S`/`G` badges, weighted terrain tags, and A* `g+h=f` micro-readouts), free-vertex graphs,
+ * and drag-painting support for BUILD mode.
  * Strictly guarantees ZERO heap allocations inside `onDraw`.
  */
 @Composable
@@ -53,21 +118,38 @@ fun SpatialGridGraphCanvas(
     state: SpatialGridGraphState,
     modifier: Modifier = Modifier,
     onCellTap: ((row: Int, col: Int) -> Unit)? = null,
-    onVertexTap: ((vertexId: String) -> Unit)? = null
+    onVertexTap: ((vertexId: String) -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    onCellDragPaint: ((row: Int, col: Int) -> Unit)? = null
 ) {
-    val hapticEngine = LocalHapticEngine.current
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val textMeasurer = rememberTextMeasurer()
 
+    val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
+    val padRightPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
+    val padTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+    val padBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+
     // Pre-allocated reusable paths to guarantee ZERO heap allocations in onDraw
-    val cachedEdgePath = remember { Path() }
-    val cachedGlowPath = remember { Path() }
+    val cachedHatchPath = remember { Path() }
+    val cellCornerRadiusObj = remember(density) {
+        val r = with(density) { 6.dp.toPx() }
+        CornerRadius(r, r)
+    }
+    val frontierCornerRadiusObj = remember(density) {
+        val r = with(density) { 8.dp.toPx() }
+        CornerRadius(r, r)
+    }
 
     // Text styles
-    val cellLabelStyle = remember(colors.textTelemetry, typography.hudMicroLabel) {
-        typography.hudMicroLabel.copy(color = colors.textTelemetry)
+    val cellLabelStyle = remember(colors.textPrimary, typography.hudMicroLabel) {
+        typography.hudMicroLabel.copy(color = colors.textPrimary)
+    }
+    val badgeStrongStyle = remember(colors.textPrimary, typography.hudMicroLabel) {
+        typography.hudMicroLabel.copy(color = colors.textPrimary, fontWeight = FontWeight.Bold)
     }
     val vertexLabelStyle = remember(colors.textPrimary, typography.nodeValueLabel) {
         typography.nodeValueLabel.copy(color = colors.textPrimary)
@@ -91,36 +173,65 @@ fun SpatialGridGraphCanvas(
     }
 
     val vertexRadiusPx = with(density) { 18.dp.toPx() }
-    val cellCornerRadius = with(density) { 6.dp.toPx() }
+    val baseMarginPx = with(density) { 12.dp.toPx() }
+
+    val dragPaintModifier = if (onCellDragPaint != null && state.mode == SpatialMode.GRID_2D) {
+        Modifier.pointerInput(state.vertices, padLeftPx, padTopPx, padRightPx, padBottomPx, onCellDragPaint) {
+            var lastPainted: Pair<Int, Int>? = null
+            detectDragGestures(
+                onDragStart = { startOffset ->
+                    val metrics = SpatialGridLayoutCalculator.calculateGridMetrics(
+                        state, size.width.toFloat(), size.height.toFloat(),
+                        padLeftPx, padTopPx, padRightPx, padBottomPx, baseMarginPx
+                    )
+                    val cell = metrics.cellAt(startOffset)
+                    if (cell != null) {
+                        lastPainted = cell
+                        onCellDragPaint.invoke(cell.first, cell.second)
+                    }
+                },
+                onDragEnd = { lastPainted = null },
+                onDragCancel = { lastPainted = null },
+                onDrag = { change, _ ->
+                    val metrics = SpatialGridLayoutCalculator.calculateGridMetrics(
+                        state, size.width.toFloat(), size.height.toFloat(),
+                        padLeftPx, padTopPx, padRightPx, padBottomPx, baseMarginPx
+                    )
+                    val cell = metrics.cellAt(change.position)
+                    if (cell != null && cell != lastPainted) {
+                        lastPainted = cell
+                        onCellDragPaint.invoke(cell.first, cell.second)
+                    }
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(state.vertices, state.mode) {
+            .then(dragPaintModifier)
+            .pointerInput(state.vertices, state.mode, padLeftPx, padTopPx, padRightPx, padBottomPx, onCellTap, onVertexTap) {
                 detectTapGestures { tapOffset ->
                     if (state.mode == SpatialMode.GRID_2D) {
-                        val rows = (state.vertices.maxOfOrNull { it.gridRow } ?: 0) + 1
-                        val cols = (state.vertices.maxOfOrNull { it.gridCol } ?: 0) + 1
-                        val paddingPx = 16.dp.toPx()
-                        val cellSize = min(
-                            (size.width - paddingPx * 2f) / cols,
-                            (size.height - paddingPx * 2f) / rows
+                        val metrics = SpatialGridLayoutCalculator.calculateGridMetrics(
+                            state, size.width.toFloat(), size.height.toFloat(),
+                            padLeftPx, padTopPx, padRightPx, padBottomPx, baseMarginPx
                         )
-                        val originX = (size.width - (cols * cellSize)) / 2f
-                        val originY = (size.height - (rows * cellSize)) / 2f
-
-                        val c = ((tapOffset.x - originX) / cellSize).toInt()
-                        val r = ((tapOffset.y - originY) / cellSize).toInt()
-
-                        if (r in 0 until rows && c in 0 until cols) {
-                            onCellTap?.invoke(r, c)
+                        val cell = metrics.cellAt(tapOffset)
+                        if (cell != null) {
+                            onCellTap?.invoke(cell.first, cell.second)
                         }
                     } else {
                         for (v in state.vertices) {
-                            val vx = v.normX * size.width
-                            val vy = v.normY * size.height
-                            val dx = tapOffset.x - vx
-                            val dy = tapOffset.y - vy
+                            val pos = SpatialGridLayoutCalculator.calculateFreeVertexPosition(
+                                v.normX, v.normY, size.width.toFloat(), size.height.toFloat(),
+                                vertexRadiusPx, padLeftPx, padTopPx, padRightPx, padBottomPx
+                            )
+                            val dx = tapOffset.x - pos.x
+                            val dy = tapOffset.y - pos.y
                             if (dx * dx + dy * dy <= vertexRadiusPx * vertexRadiusPx) {
                                 onVertexTap?.invoke(v.id.toString())
                                 break
@@ -132,43 +243,38 @@ fun SpatialGridGraphCanvas(
     ) {
         val width = size.width
         val height = size.height
-
         val vertexMap = state.vertices.associateBy { it.id.toString() }
         val shortestPathSet = state.shortestPathIds.toSet()
+        val hasHeuristics = state.heuristicMap.isNotEmpty() && state.heuristicMap.values.any { it > 0 }
 
         if (state.mode == SpatialMode.GRID_2D) {
-            // ==========================================
-            // GRID_2D Rendering
-            // ==========================================
-            val rows = (state.vertices.maxOfOrNull { it.gridRow } ?: 0) + 1
-            val cols = (state.vertices.maxOfOrNull { it.gridCol } ?: 0) + 1
-            val paddingPx = 16.dp.toPx()
-            val cellSize = min(
-                (width - paddingPx * 2f) / max(1, cols),
-                (height - paddingPx * 2f) / max(1, rows)
+            val metrics = SpatialGridLayoutCalculator.calculateGridMetrics(
+                state, width, height, padLeftPx, padTopPx, padRightPx, padBottomPx, baseMarginPx
             )
-            val originX = (width - (cols * cellSize)) / 2f
-            val originY = (height - (rows * cellSize)) / 2f
+            val cellInset = 2.dp.toPx()
 
             for (v in state.vertices) {
                 val vid = v.id.toString()
-                val cellLeft = originX + (v.gridCol * cellSize) + 2.dp.toPx()
-                val cellTop = originY + (v.gridRow * cellSize) + 2.dp.toPx()
-                val cellW = cellSize - 4.dp.toPx()
-                val cellH = cellSize - 4.dp.toPx()
+                val rect = metrics.cellRect(v.gridRow, v.gridCol, cellInset)
+                val cellLeft = rect.left
+                val cellTop = rect.top
+                val cellW = rect.width
+                val cellH = rect.height
 
                 val isStart = vid == state.startVertexId
                 val isTarget = vid == state.targetVertexId
                 val isPath = shortestPathSet.contains(vid)
                 val isFrontier = state.frontierIds.contains(vid)
                 val isVisited = state.visitedIds.contains(vid)
+                val isWeighted = !v.isObstacle && v.weight > 1
 
                 val cellBgColor = when {
                     v.isObstacle -> colors.structuralSlateMuted
-                    isPath -> colors.neonMint
                     isStart -> colors.electricVioletBright
                     isTarget -> colors.coralFlame
+                    isPath -> colors.neonMint
                     isFrontier -> colors.electricVioletDeep
+                    isWeighted -> colors.electricVioletDeep.copy(alpha = 0.42f)
                     isVisited -> colors.structuralSlate
                     else -> colors.surfaceGlass
                 }
@@ -178,16 +284,37 @@ fun SpatialGridGraphCanvas(
                     color = cellBgColor,
                     topLeft = Offset(cellLeft, cellTop),
                     size = Size(cellW, cellH),
-                    cornerRadius = CornerRadius(cellCornerRadius, cellCornerRadius)
+                    cornerRadius = cellCornerRadiusObj
                 )
+
+                // Diagonal hatch lines inside obstacle cells (zero heap allocation via cachedHatchPath)
+                if (v.isObstacle) {
+                    cachedHatchPath.reset()
+                    val step = (cellW / 3f).coerceAtLeast(6f)
+                    var d = step
+                    while (d < cellW + cellH) {
+                        val x1 = cellLeft + max(0f, d - cellH)
+                        val y1 = cellTop + min(cellH, d)
+                        val x2 = cellLeft + min(cellW, d)
+                        val y2 = cellTop + max(0f, d - cellW)
+                        cachedHatchPath.moveTo(x1, y1)
+                        cachedHatchPath.lineTo(x2, y2)
+                        d += step
+                    }
+                    drawPath(
+                        path = cachedHatchPath,
+                        color = colors.surfaceGlassBorder,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
 
                 // Frontier Glow Ring
                 if (isFrontier) {
                     drawRoundRect(
                         color = colors.electricVioletBright,
-                        topLeft = Offset(cellLeft - 2.dp.toPx(), cellTop - 2.dp.toPx()),
-                        size = Size(cellW + 4.dp.toPx(), cellH + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(cellCornerRadius + 2.dp.toPx(), cellCornerRadius + 2.dp.toPx()),
+                        topLeft = Offset(cellLeft - 1.5.dp.toPx(), cellTop - 1.5.dp.toPx()),
+                        size = Size(cellW + 3.dp.toPx(), cellH + 3.dp.toPx()),
+                        cornerRadius = frontierCornerRadiusObj,
                         style = Stroke(width = 2.dp.toPx())
                     )
                 }
@@ -197,40 +324,83 @@ fun SpatialGridGraphCanvas(
                     color = if (isPath) colors.neonMint else colors.surfaceGlassBorder,
                     topLeft = Offset(cellLeft, cellTop),
                     size = Size(cellW, cellH),
-                    cornerRadius = CornerRadius(cellCornerRadius, cellCornerRadius),
+                    cornerRadius = cellCornerRadiusObj,
                     style = Stroke(width = if (isPath) 2.dp.toPx() else 1.dp.toPx())
                 )
 
-                // Distance readout label (if calculated)
-                val dist = state.distanceMap[vid]
-                if (dist != null && !v.isObstacle) {
-                    val distStr = dist.toString()
-                    val textMeasure = textMeasurer.measure(distStr, cellLabelStyle)
-                    drawText(
-                        textLayoutResult = textMeasure,
-                        topLeft = Offset(
-                            cellLeft + (cellW - textMeasure.size.width) / 2f,
-                            cellTop + (cellH - textMeasure.size.height) / 2f
+                // Explicit S / G Badges, Weighted Tag, or A* g+h=f / Dijkstra g Readout
+                when {
+                    isStart -> {
+                        val sMeasure = textMeasurer.measure("S", badgeStrongStyle)
+                        drawText(
+                            textLayoutResult = sMeasure,
+                            topLeft = Offset(
+                                cellLeft + (cellW - sMeasure.size.width) / 2f,
+                                cellTop + (cellH - sMeasure.size.height) / 2f
+                            )
                         )
-                    )
+                    }
+                    isTarget -> {
+                        // Subtle target reticle + G badge
+                        drawCircle(
+                            color = colors.textPrimary.copy(alpha = 0.35f),
+                            radius = min(cellW, cellH) * 0.36f,
+                            center = Offset(cellLeft + cellW / 2f, cellTop + cellH / 2f),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                        val gMeasure = textMeasurer.measure("G", badgeStrongStyle)
+                        drawText(
+                            textLayoutResult = gMeasure,
+                            topLeft = Offset(
+                                cellLeft + (cellW - gMeasure.size.width) / 2f,
+                                cellTop + (cellH - gMeasure.size.height) / 2f
+                            )
+                        )
+                    }
+                    !v.isObstacle -> {
+                        val dist = state.distanceMap[vid]
+                        val hVal = state.heuristicMap[vid]
+                        val readout = when {
+                            dist != null && hasHeuristics && hVal != null -> {
+                                val full = "$dist+$hVal=${dist + hVal}"
+                                if (cellW >= 48.dp.toPx()) full else "f${dist + hVal}"
+                            }
+                            dist != null -> "$dist"
+                            isWeighted -> "${v.weight}x"
+                            else -> null
+                        }
+                        if (readout != null) {
+                            val m = textMeasurer.measure(readout, cellLabelStyle)
+                            if (m.size.width <= cellW && m.size.height <= cellH) {
+                                drawText(
+                                    textLayoutResult = m,
+                                    topLeft = Offset(
+                                        cellLeft + (cellW - m.size.width) / 2f,
+                                        cellTop + (cellH - m.size.height) / 2f
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            // ==========================================
-            // FREE_GRAPH Rendering
-            // ==========================================
-            // 1. Draw Edges
+            // FREE_GRAPH Rendering (clamped to safe viewport)
             for (edge in state.edges) {
                 val fromV = vertexMap[edge.fromId.toString()] ?: continue
                 val toV = vertexMap[edge.toId.toString()] ?: continue
 
-                val x1 = fromV.normX * width
-                val y1 = fromV.normY * height
-                val x2 = toV.normX * width
-                val y2 = toV.normY * height
+                val p1 = SpatialGridLayoutCalculator.calculateFreeVertexPosition(
+                    fromV.normX, fromV.normY, width, height, vertexRadiusPx,
+                    padLeftPx, padTopPx, padRightPx, padBottomPx
+                )
+                val p2 = SpatialGridLayoutCalculator.calculateFreeVertexPosition(
+                    toV.normX, toV.normY, width, height, vertexRadiusPx,
+                    padLeftPx, padTopPx, padRightPx, padBottomPx
+                )
 
                 val isPathEdge = shortestPathSet.contains(edge.fromId.toString()) &&
-                        shortestPathSet.contains(edge.toId.toString())
+                    shortestPathSet.contains(edge.toId.toString())
 
                 val strokeColor = when {
                     isPathEdge -> colors.neonMint
@@ -241,18 +411,19 @@ fun SpatialGridGraphCanvas(
 
                 drawLine(
                     color = strokeColor,
-                    start = Offset(x1, y1),
-                    end = Offset(x2, y2),
+                    start = p1,
+                    end = p2,
                     strokeWidth = strokeWidth,
                     cap = StrokeCap.Round
                 )
             }
 
-            // 2. Draw Circular Vertices
             for (v in state.vertices) {
                 val vid = v.id.toString()
-                val vx = v.normX * width
-                val vy = v.normY * height
+                val pos = SpatialGridLayoutCalculator.calculateFreeVertexPosition(
+                    v.normX, v.normY, width, height, vertexRadiusPx,
+                    padLeftPx, padTopPx, padRightPx, padBottomPx
+                )
 
                 val isStart = vid == state.startVertexId
                 val isTarget = vid == state.targetVertexId
@@ -269,40 +440,32 @@ fun SpatialGridGraphCanvas(
                     else -> colors.surfaceGlass
                 }
 
-                // Frontier outer expanding ring
                 if (isFrontier) {
                     drawCircle(
                         color = colors.electricVioletBright,
-                        radius = vertexRadiusPx + 6.dp.toPx(),
-                        center = Offset(vx, vy),
+                        radius = vertexRadiusPx + 5.dp.toPx(),
+                        center = pos,
                         style = Stroke(width = 2.dp.toPx())
                     )
                 }
 
-                // Vertex body
-                drawCircle(
-                    color = vColor,
-                    radius = vertexRadiusPx,
-                    center = Offset(vx, vy)
-                )
-
-                // Vertex border
+                drawCircle(color = vColor, radius = vertexRadiusPx, center = pos)
                 drawCircle(
                     color = if (isPath) colors.neonMint else colors.surfaceGlassBorder,
                     radius = vertexRadiusPx,
-                    center = Offset(vx, vy),
+                    center = pos,
                     style = Stroke(width = if (isPath) 2.5.dp.toPx() else 1.5.dp.toPx())
                 )
 
-                // Label Text
-                val label = v.label.ifEmpty { vid.take(3) }
+                val label = when {
+                    isStart -> "S"
+                    isTarget -> "G"
+                    else -> v.label.ifEmpty { vid.take(3) }
+                }
                 val textMeasure = textMeasurer.measure(label, vertexLabelStyle)
                 drawText(
                     textLayoutResult = textMeasure,
-                    topLeft = Offset(
-                        vx - (textMeasure.size.width / 2f),
-                        vy - (textMeasure.size.height / 2f)
-                    )
+                    topLeft = Offset(pos.x - textMeasure.size.width / 2f, pos.y - textMeasure.size.height / 2f)
                 )
             }
         }

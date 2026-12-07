@@ -70,4 +70,41 @@ class HierarchyTreeCanvasTest {
         val pivotNode = state.nodes.first { it.id == pivotId }
         assertTrue(abs(pivotNode.balanceFactor) >= 2, "Pivot node should have |BF| >= 2")
     }
+
+    @Test
+    @DisplayName("TreeViewportLayoutCalculator: Keeps 100% of nodes and tray inside safe bounds at 600dp and 220dp")
+    fun testTreeSafeViewportBounds() {
+        val rootId = Uuid.random()
+        val leftId = Uuid.random()
+        val rightId = Uuid.random()
+        val state = HierarchyTreeState(
+            nodes = persistentListOf(
+                TreeNode(id = rootId, value = 50, leftId = leftId, rightId = rightId, height = 2, balanceFactor = 0, normX = 0.5f, normY = 0.0f),
+                TreeNode(id = leftId, value = 20, height = 1, balanceFactor = 0, normX = 0.0f, normY = 1.0f),
+                TreeNode(id = rightId, value = 80, height = 1, balanceFactor = 0, normX = 1.0f, normY = 1.0f)
+            ),
+            traversalOrderIds = persistentListOf(leftId.toString(), rootId.toString(), rightId.toString()),
+            showBalanceMetrics = true
+        )
+
+        for (height in listOf(600f, 220f)) {
+            val layout = TreeViewportLayoutCalculator.calculateLayout(
+                state = state,
+                width = 360f,
+                height = height,
+                padLeft = 8f,
+                padTop = 8f,
+                padRight = 8f,
+                padBottom = 8f
+            )
+            val tray = layout.trayRect!!
+            assertTrue(tray.top >= 8f && tray.bottom <= height - 8f)
+            for ((_, pos) in layout.nodeCenters) {
+                assertTrue(pos.x - layout.nodeRadius >= 8f, "Left edge clipped at height=$height")
+                assertTrue(pos.x + layout.nodeRadius <= 352f, "Right edge clipped at height=$height")
+                assertTrue(pos.y - layout.nodeRadius >= 8f, "Top edge clipped at height=$height")
+                assertTrue(pos.y + layout.nodeRadius <= tray.top, "Node overlapped traversal tray at height=$height")
+            }
+        }
+    }
 }

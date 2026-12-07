@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,29 +17,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
-import com.unravel.core.designsystem.theme.CanvasVoid
-import com.unravel.core.designsystem.theme.CoralFlame
-import com.unravel.core.designsystem.theme.ElectricVioletBright
-import com.unravel.core.designsystem.theme.ElectricVioletDeep
-import com.unravel.core.designsystem.theme.NeonMint
-import com.unravel.core.designsystem.theme.StructuralSlate
-import com.unravel.core.designsystem.theme.StructuralSlateMuted
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.LinkedNode
 import com.unravel.core.engine.model.VisualStructureState.LinkedNodeState
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
-import kotlinx.collections.immutable.persistentSetOf
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -45,24 +41,36 @@ import kotlin.uuid.Uuid
 
 /**
  * High-performance Compose Canvas rendering linked lists, Floyd orbital rings,
- * and Stack/Queue containers with tensioned Bézier spline links.
+ * Stack/Queue containers with tensioned Bézier spline links, and dashed ghost splines
+ * for severed pointers (`severedLinkIds`).
  * Strictly adheres to ZERO heap allocations during `onDraw`.
  */
 @Composable
 fun LinkedNodeCanvas(
     state: LinkedNodeState,
     modifier: Modifier = Modifier,
-    onNodeTap: ((String) -> Unit)? = null
+    onNodeTap: ((String) -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
-    val hapticEngine = LocalHapticEngine.current
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val textMeasurer = rememberTextMeasurer()
 
-    // Pre-allocated reusable paths to guarantee ZERO heap allocations in onDraw
+    val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
+    val padRightPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
+    val padTopPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+    val padBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+
+    // Pre-allocated reusable paths & effects to guarantee ZERO heap allocations in onDraw
     val cachedSplinePath = remember { Path() }
     val cachedArrowPath = remember { Path() }
-    val cachedBadgePath = remember { Path() }
+    val dashedSeveredEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val badgeCornerRadiusObj = remember(density) {
+        val r = with(density) { 4.dp.toPx() }
+        CornerRadius(r, r)
+    }
 
     // Text styles
     val nodeTextStyle = remember(colors.textPrimary, typography.nodeValueLabel) {
@@ -72,14 +80,10 @@ fun LinkedNodeCanvas(
         typography.hudMicroLabel.copy(color = colors.textPrimary)
     }
 
-    // Concentric ring pulse animation for Floyd's Tortoise & Hare pointers
     val ringPulse = remember { Animatable(0f) }
     LaunchedEffect(state.isCycleDetected) {
         if (state.isCycleDetected) {
-            ringPulse.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 600)
-            )
+            ringPulse.animateTo(targetValue = 1f, animationSpec = tween(durationMillis = 600))
         } else {
             ringPulse.snapTo(0f)
         }
@@ -88,9 +92,12 @@ fun LinkedNodeCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(state.nodes) {
+            .pointerInput(state, padLeftPx, padTopPx, padRightPx, padBottomPx, onNodeTap) {
                 detectTapGestures { tapOffset ->
-                    val layout = LinkedNodeLayoutCalculator.calculateLayout(state, size.width.toFloat(), size.height.toFloat())
+                    val layout = LinkedNodeLayoutCalculator.calculateLayout(
+                        state, size.width.toFloat(), size.height.toFloat(),
+                        padLeftPx, padTopPx, padRightPx, padBottomPx
+                    )
                     for ((id, pos) in layout.nodePositions) {
                         val dx = tapOffset.x - pos.x
                         val dy = tapOffset.y - pos.y
@@ -102,54 +109,63 @@ fun LinkedNodeCanvas(
                 }
             }
     ) {
-        val width = size.width
-        val height = size.height
-
-        val layout = LinkedNodeLayoutCalculator.calculateLayout(state, width, height)
+        val layout = LinkedNodeLayoutCalculator.calculateLayout(
+            state, size.width, size.height,
+            padLeftPx, padTopPx, padRightPx, padBottomPx
+        )
         val nodePositions = layout.nodePositions
         val nodeRadius = layout.nodeRadius
 
-        // 1. Draw Floyd Orbital Loop Guide Ring (if cycle present)
+        // 1. Draw Floyd Orbital Loop Guide Ring
         if (layout.mode == LinkedNodeLayoutCalculator.ContainerMode.FLOYD_ORBITAL &&
             layout.orbitCenter != null && layout.orbitRadius != null
         ) {
-            val center = layout.orbitCenter
-            val radius = layout.orbitRadius
-
-            // Base orbital loop ring
             drawCircle(
                 color = colors.structuralSlateMuted,
-                radius = radius,
-                center = center,
+                radius = layout.orbitRadius,
+                center = layout.orbitCenter,
                 style = Stroke(width = 2.dp.toPx())
             )
 
-            // Dynamic Tortoise & Hare Concentric Orbital Rings
             val slowNodeId = state.pointers["slow"]
             val fastNodeId = state.pointers["fast"]
 
             if (slowNodeId != null && nodePositions.containsKey(slowNodeId)) {
-                val slowPos = nodePositions.getValue(slowNodeId)
                 drawCircle(
                     color = colors.electricVioletBright,
-                    radius = nodeRadius + 8.dp.toPx(),
-                    center = slowPos,
+                    radius = nodeRadius + 6.dp.toPx(),
+                    center = nodePositions.getValue(slowNodeId),
                     style = Stroke(width = 2.dp.toPx())
                 )
             }
 
             if (fastNodeId != null && nodePositions.containsKey(fastNodeId)) {
-                val fastPos = nodePositions.getValue(fastNodeId)
                 drawCircle(
                     color = if (state.isCycleDetected) colors.coralFlame else colors.neonMint,
-                    radius = nodeRadius + 14.dp.toPx(),
-                    center = fastPos,
+                    radius = nodeRadius + 11.dp.toPx(),
+                    center = nodePositions.getValue(fastNodeId),
                     style = Stroke(width = 2.dp.toPx())
                 )
             }
         }
 
-        // 2. Draw Tensioned Quadratic Bézier Spline Links
+        // 2. Draw Dashed Ghost Splines for Severed Pointers (severedLinkIds)
+        for (severed in layout.severedLinks) {
+            cachedSplinePath.reset()
+            cachedSplinePath.moveTo(severed.start.x, severed.start.y)
+            cachedSplinePath.quadraticTo(severed.control.x, severed.control.y, severed.end.x, severed.end.y)
+            drawPath(
+                path = cachedSplinePath,
+                color = colors.structuralSlate.copy(alpha = 0.65f),
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = dashedSeveredEffect
+                )
+            )
+        }
+
+        // 3. Draw Tensioned Quadratic Bézier Spline Links
         for (link in layout.links) {
             val strokeColor = when {
                 link.isMutating -> colors.coralFlame
@@ -169,7 +185,6 @@ fun LinkedNodeCanvas(
                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
             )
 
-            // Draw directional arrowhead at link.end
             drawArrowhead(
                 tip = link.end,
                 from = link.control,
@@ -178,19 +193,19 @@ fun LinkedNodeCanvas(
             )
         }
 
-        // 3. Draw Nodes (circular/pill with value labels)
+        // 4. Draw Nodes
         for (node in state.nodes) {
             val nodeId = node.id.toString()
             val pos = nodePositions[nodeId] ?: continue
 
             val isLocked = state.lockedNodeIds.contains(nodeId)
-            val isCycleDetected = state.isCycleDetected && state.pointers["cycleEntry"] == nodeId
+            val isCycleEntry = state.isCycleDetected && state.pointers["cycleEntry"] == nodeId
             val isSlowPointer = state.pointers["slow"] == nodeId
             val isFastPointer = state.pointers["fast"] == nodeId
             val isTopOrHead = state.pointers["top"] == nodeId || state.pointers["head"] == nodeId
 
             val fillColor = when {
-                isCycleDetected -> colors.coralFlame
+                isCycleEntry -> colors.coralFlame
                 isLocked -> colors.neonMint
                 isSlowPointer -> colors.electricVioletBright
                 isFastPointer -> colors.neonMint
@@ -198,14 +213,7 @@ fun LinkedNodeCanvas(
                 else -> colors.structuralSlate
             }
 
-            // Node body fill
-            drawCircle(
-                color = fillColor,
-                radius = nodeRadius,
-                center = pos
-            )
-
-            // Outer crisp border
+            drawCircle(color = fillColor, radius = nodeRadius, center = pos)
             drawCircle(
                 color = colors.surfaceGlassBorder,
                 radius = nodeRadius,
@@ -213,60 +221,54 @@ fun LinkedNodeCanvas(
                 style = Stroke(width = 1.5.dp.toPx())
             )
 
-            // Centered node value text
             val textLayoutResult = textMeasurer.measure(node.value.toString(), nodeTextStyle)
-            val textOffset = Offset(
-                pos.x - (textLayoutResult.size.width / 2f),
-                pos.y - (textLayoutResult.size.height / 2f)
-            )
             drawText(
                 textLayoutResult = textLayoutResult,
-                topLeft = textOffset
+                topLeft = Offset(
+                    pos.x - (textLayoutResult.size.width / 2f),
+                    pos.y - (textLayoutResult.size.height / 2f)
+                )
             )
         }
 
-        // 4. Draw Pointer Badges (prev, curr, next, top, head, tail, slow, fast)
+        // 5. Draw Clamped Pointer Badges
         val badgesByNode = state.pointers.entries.groupBy({ it.value }, { it.key })
         for ((nodeId, pointerNames) in badgesByNode) {
             val pos = nodePositions[nodeId] ?: continue
             val label = pointerNames.joinToString(", ")
 
             val badgeMeasure = textMeasurer.measure(label, badgeTextStyle)
-            val badgeWidth = badgeMeasure.size.width + 12.dp.toPx()
-            val badgeHeight = badgeMeasure.size.height + 6.dp.toPx()
-            val badgeTop = pos.y - nodeRadius - badgeHeight - 4.dp.toPx()
-            val badgeLeft = pos.x - (badgeWidth / 2f)
+            val badgeWidth = badgeMeasure.size.width + 10.dp.toPx()
+            val badgeHeight = badgeMeasure.size.height + 4.dp.toPx()
+            val badgeTop = (pos.y - nodeRadius - badgeHeight - 4.dp.toPx())
+                .coerceIn(padTopPx + 2.dp.toPx(), (size.height - padBottomPx - badgeHeight).coerceAtLeast(padTopPx))
+            val badgeLeft = (pos.x - (badgeWidth / 2f))
+                .coerceIn(padLeftPx + 2.dp.toPx(), (size.width - padRightPx - badgeWidth - 2.dp.toPx()).coerceAtLeast(padLeftPx))
 
-            // Draw pill badge
             drawRoundRect(
                 color = colors.surfaceGlass,
                 topLeft = Offset(badgeLeft, badgeTop),
                 size = Size(badgeWidth, badgeHeight),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                cornerRadius = badgeCornerRadiusObj
             )
             drawRoundRect(
                 color = colors.electricVioletBright,
                 topLeft = Offset(badgeLeft, badgeTop),
                 size = Size(badgeWidth, badgeHeight),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                cornerRadius = badgeCornerRadiusObj,
                 style = Stroke(width = 1.dp.toPx())
-            )
-
-            val textPos = Offset(
-                badgeLeft + (badgeWidth - badgeMeasure.size.width) / 2f,
-                badgeTop + (badgeHeight - badgeMeasure.size.height) / 2f
             )
             drawText(
                 textLayoutResult = badgeMeasure,
-                topLeft = textPos
+                topLeft = Offset(
+                    badgeLeft + (badgeWidth - badgeMeasure.size.width) / 2f,
+                    badgeTop + (badgeHeight - badgeMeasure.size.height) / 2f
+                )
             )
         }
     }
 }
 
-/**
- * Renders directional arrowhead at path tip using cached reusable path to guarantee zero allocation.
- */
 private fun DrawScope.drawArrowhead(
     tip: Offset,
     from: Offset,
@@ -274,12 +276,11 @@ private fun DrawScope.drawArrowhead(
     path: Path
 ) {
     val angle = atan2(tip.y - from.y, tip.x - from.x)
-    val arrowLen = 10.dp.toPx()
-    val arrowAngle = Math.PI / 6.0 // 30 degrees
+    val arrowLen = 9.dp.toPx()
+    val arrowAngle = Math.PI / 6.0
 
     val x1 = (tip.x - arrowLen * cos(angle - arrowAngle)).toFloat()
     val y1 = (tip.y - arrowLen * sin(angle - arrowAngle)).toFloat()
-
     val x2 = (tip.x - arrowLen * cos(angle + arrowAngle)).toFloat()
     val y2 = (tip.y - arrowLen * sin(angle + arrowAngle)).toFloat()
 
