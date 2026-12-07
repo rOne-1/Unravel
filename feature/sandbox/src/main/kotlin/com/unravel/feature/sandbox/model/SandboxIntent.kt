@@ -2,54 +2,51 @@ package com.unravel.feature.sandbox.model
 
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.CodeLanguageMode
 import com.unravel.core.engine.model.ExpectedAction
 
 /**
  * User and lifecycle intents consumed by [com.unravel.feature.sandbox.SandboxViewModel].
  */
 sealed interface SandboxIntent {
-    /** Starts automatic forward frame playback. */
     data object Play : SandboxIntent
-
-    /** Pauses automatic frame playback. */
     data object Pause : SandboxIntent
-
-    /** Toggles between play and pause states. */
     data object TogglePlayPause : SandboxIntent
-
-    /** Steps forward by one frame (+1) and pauses playback. */
     data object StepForward : SandboxIntent
-
-    /** Steps backward by one frame (-1) and pauses playback. */
     data object StepBackward : SandboxIntent
-
-    /** Instantly scrubs to the specified frame index. */
     data class SeekToStep(val step: Int) : SandboxIntent
-
-    /** Changes the playback execution speed multiplier. */
     data class SetSpeed(val speed: Float) : SandboxIntent
-
-    /** Switches the active sandbox operating mode. */
     data class SetMode(val mode: SandboxMode) : SandboxIntent
-
-    /** Submits a user gesture action to be validated in Challenge Mode. */
     data class SubmitChallengeAction(val action: ExpectedAction) : SandboxIntent
-
-    /** Regenerates the input dataset using the current or specified preset. */
     data class ResetDataset(val preset: InputPreset? = null) : SandboxIntent
-
-    /** Switches to a different curriculum algorithm. */
     data class SelectAlgorithm(val algorithmId: AlgorithmId) : SandboxIntent
-
-    /** Saves current session checkpoint to persistence. */
     data object CheckpointSession : SandboxIntent
 
-    /** Dynamically alters the value of an array element in Direct Edit mode. */
+    // Existing Direct Edit intents
     data class DirectEditArrayValue(val index: Int, val newValue: Int) : SandboxIntent
-
-    /** Interactively swaps two elements in Direct Edit mode. */
     data class DirectEditSwap(val indexA: Int, val indexB: Int) : SandboxIntent
-
-    /** Toggles an obstacle cell on a 2D spatial grid in Direct Edit mode. */
     data class ToggleGridObstacle(val row: Int, val col: Int) : SandboxIntent
+
+    // V2 Pedagogical, Variant, Code Trace & Orientation intents (WP-70)
+    data class SelectVariant(val variantId: String) : SandboxIntent
+    data class SetCodeLanguageMode(val mode: CodeLanguageMode) : SandboxIntent
+    data class ToggleConceptSheet(val visible: Boolean) : SandboxIntent
+    data object DismissConceptSheet : SandboxIntent
+    data object ToggleReasoningExpanded : SandboxIntent
+    data class DismissModeBanner(val mode: SandboxMode) : SandboxIntent
+    data object RevealPredictHint : SandboxIntent
+    data object CommitBuildAndUnravel : SandboxIntent
+    data object LoadWorstCaseInBuild : SandboxIntent
+
+    // V2 4-Canvas BUILD Workbench mutators (JC-47)
+    data object DirectEditAddArrayElement : SandboxIntent
+    data object DirectEditRemoveArrayElement : SandboxIntent
+    data class DirectEditAdjustTarget(val delta: Int) : SandboxIntent
+    data class DirectEditInsertTreeNode(val value: Int) : SandboxIntent
+    data class DirectEditDeleteTreeNode(val nodeId: String) : SandboxIntent
+    data class DirectEditPushLinkedNode(val value: Int) : SandboxIntent
+    data object DirectEditPopLinkedNode : SandboxIntent
+    data class DirectEditSetCycleEntry(val nodeId: String?) : SandboxIntent
+    data class SelectBuildGridTool(val tool: BuildGridTool) : SandboxIntent
+    data class DirectEditGridCell(val row: Int, val col: Int) : SandboxIntent
 }
