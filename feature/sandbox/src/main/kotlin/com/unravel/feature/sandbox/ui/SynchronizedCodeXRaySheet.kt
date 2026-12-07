@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -41,39 +40,68 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.theme.UnravelSyntaxHighlighter
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.AlgorithmCodeSpec
+import com.unravel.core.engine.model.CodeLanguageMode
+import com.unravel.core.engine.model.SemanticTone
+import com.unravel.core.engine.model.VariableWatch
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.snipme.highlights.Highlights
-import dev.snipme.highlights.model.ColorHighlight
-import dev.snipme.highlights.model.SyntaxLanguage
-import dev.snipme.highlights.model.SyntaxThemes
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
-import kotlin.math.max
-import kotlin.math.min
+import kotlinx.collections.immutable.toImmutableList
 
 /**
- * Collapsible frosted glass bottom sheet integrating Snipme Highlights syntax coloring,
- * active line indicators with left neon accent bars, and inline live variable watch badges.
+ * Pure helper resolving the active 1-based line index and peek line text for [LiveCodeTraceSheet].
+ */
+object LiveCodeTraceHelper {
+    fun resolveActiveLineIndex(
+        languageMode: CodeLanguageMode,
+        plainLineIndex: Int,
+        kotlinLineIndex: Int,
+        lineCount: Int
+    ): Int {
+        if (lineCount <= 0) return 0
+        val raw = when (languageMode) {
+            CodeLanguageMode.PLAIN_LOGIC -> plainLineIndex
+            CodeLanguageMode.KOTLIN -> kotlinLineIndex
+        }
+        return raw.coerceIn(1, lineCount)
+    }
+
+    fun resolvePeekLineText(lines: List<String>, activeLineIndex1Based: Int): String {
+        if (lines.isEmpty()) return ""
+        val idx = (activeLineIndex1Based - 1).coerceIn(0, lines.lastIndex)
+        return lines[idx].trim()
+    }
+}
+
+/**
+ * V2 Live Code Trace Sheet (WP-72 / JC-41 / JC-42):
+ * - Uses [UnravelSyntaxHighlighter] with guaranteed opaque `alpha == 1.0f` tokens (fixes DEFECT-BETA-005).
+ * - Supports 1-tap `PLAIN | KOTLIN` toggle over [AlgorithmCodeSpec].
+ * - Displays an inline 1-line active syntax peek when collapsed (`~38.dp`).
+ * - Renders typed [VariableWatch] pills color-coded by [SemanticTone].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SynchronizedCodeXRaySheet(
-    codeSnippet: String,
-    activeLineIndex: Int,
-    variableBindings: ImmutableMap<String, String>,
+fun LiveCodeTraceSheet(
+    codeSpec: AlgorithmCodeSpec,
+    languageMode: CodeLanguageMode,
+    plainLineIndex: Int,
+    kotlinLineIndex: Int,
+    variableWatches: ImmutableList<VariableWatch>,
+    onLanguageModeChange: (CodeLanguageMode) -> Unit,
     modifier: Modifier = Modifier,
-    initiallyExpanded: Boolean = true,
+    initiallyExpanded: Boolean = false,
     hazeState: HazeState? = null
 ) {
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
@@ -82,56 +110,33 @@ fun SynchronizedCodeXRaySheet(
     val glass = UnravelTheme.glass
     val listState = rememberLazyListState()
 
-    // 1. Token Caching: Highlights parsed once per algorithm code snippet
-    val lineAnnotatedStrings = remember(codeSnippet) {
-        if (codeSnippet.isBlank()) {
-            emptyList()
-        } else {
-            val highlights = Highlights.Builder()
-                .code(codeSnippet)
-                .language(SyntaxLanguage.KOTLIN)
-                .theme(SyntaxThemes.monokai(true))
-                .build()
-            val codeHighlights = highlights.getHighlights()
+    val rawLines = remember(codeSpec, languageMode) {
+        codeSpec.linesFor(languageMode)
+    }
+    val activeLineIndex = LiveCodeTraceHelper.resolveActiveLineIndex(
+        languageMode = languageMode,
+        plainLineIndex = plainLineIndex,
+        kotlinLineIndex = kotlinLineIndex,
+        lineCount = rawLines.size
+    )
 
-            val lines = codeSnippet.lines()
-            var currentOffset = 0
-            lines.map { lineText ->
-                val lineStart = currentOffset
-                val lineEnd = lineStart + lineText.length
-                currentOffset = lineEnd + 1 // newline offset
+    val isKotlin = languageMode == CodeLanguageMode.KOTLIN
+    val lineAnnotatedStrings = remember(rawLines, isKotlin) {
+        UnravelSyntaxHighlighter.highlightLines(rawLines, isKotlin = isKotlin)
+    }
 
-                buildAnnotatedString {
-                    append(lineText)
-                    for (h in codeHighlights) {
-                        if (h is ColorHighlight) {
-                            val hStart = h.location.start
-                            val hEnd = h.location.end
-                            val overlapStart = max(lineStart, hStart)
-                            val overlapEnd = min(lineEnd, hEnd)
-                            if (overlapStart < overlapEnd) {
-                                addStyle(
-                                    SpanStyle(color = Color(h.rgb)),
-                                    start = overlapStart - lineStart,
-                                    end = overlapEnd - lineStart
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    val peekAnnotated = remember(lineAnnotatedStrings, activeLineIndex) {
+        if (lineAnnotatedStrings.isEmpty()) null
+        else lineAnnotatedStrings[(activeLineIndex - 1).coerceIn(0, lineAnnotatedStrings.lastIndex)]
+    }
+
+    LaunchedEffect(activeLineIndex, isExpanded) {
+        if (isExpanded && activeLineIndex in 1..lineAnnotatedStrings.size) {
+            listState.animateScrollToItem((activeLineIndex - 1).coerceAtLeast(0))
         }
     }
 
-    // 2. Synchronous Auto-Scroll: Shifts viewport when activeLineIndex updates
-    LaunchedEffect(activeLineIndex) {
-        if (isExpanded && activeLineIndex > 0 && activeLineIndex <= lineAnnotatedStrings.size) {
-            val targetScroll = (activeLineIndex - 1).coerceAtLeast(0)
-            listState.animateScrollToItem(targetScroll)
-        }
-    }
-
-    val sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val sheetShape = RoundedCornerShape(14.dp)
     val hazeModifier = if (hazeState != null) {
         Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = glass.toHazeBlurStyle())
     } else {
@@ -147,58 +152,79 @@ fun SynchronizedCodeXRaySheet(
             .border(1.dp, colors.surfaceGlassBorder, sheetShape)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Header: Title, Telemetry, and Collapse Toggle Chevron
+            // Header + 1-Line Collapsed Peek + PLAIN | KOTLIN Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { isExpanded = !isExpanded }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(colors.electricVioletBright)
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(colors.electricVioletBright)
+                )
+
+                Text(
+                    text = if (isExpanded) "LIVE CODE TRACE" else "L$activeLineIndex:",
+                    style = typography.hudMicroLabel.copy(
+                        color = if (isExpanded) colors.textPrimary else colors.electricVioletBright,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
                     )
+                )
+
+                // Collapsed 1-Line Active Syntax Peek
+                if (!isExpanded && peekAnnotated != null) {
                     Text(
-                        text = "CODE X-RAY",
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp
-                        )
+                        text = peekAnnotated,
+                        style = typography.codeXRayBody.copy(color = colors.textPrimary, fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (activeLineIndex > 0) {
-                        Text(
-                            text = "• LINE $activeLineIndex/${lineAnnotatedStrings.size}",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.electricVioletBright
-                            )
-                        )
-                    }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
 
-                // Expand/Collapse Chevron Indicator
+                // 1-Tap PLAIN | KOTLIN Segmented Toggle
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.structuralSlateMuted)
+                        .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    LanguageTogglePill(
+                        label = "PLAIN",
+                        selected = languageMode == CodeLanguageMode.PLAIN_LOGIC,
+                        onClick = { onLanguageModeChange(CodeLanguageMode.PLAIN_LOGIC) }
+                    )
+                    LanguageTogglePill(
+                        label = "KT",
+                        selected = languageMode == CodeLanguageMode.KOTLIN,
+                        onClick = { onLanguageModeChange(CodeLanguageMode.KOTLIN) }
+                    )
+                }
+
                 val chevronRotation by animateFloatAsState(
                     targetValue = if (isExpanded) 180f else 0f,
-                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
-                    label = "chevronRotation"
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+                    label = "traceChevronRotation"
                 )
                 Text(
-                    text = "▼",
+                    text = "▲",
                     color = colors.textTelemetry,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     modifier = Modifier.rotate(chevronRotation)
                 )
             }
 
-            // Expandable Syntax Code Body
+            // Expandable Synchronized Code Body
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically() + fadeIn(),
@@ -208,8 +234,8 @@ fun SynchronizedCodeXRaySheet(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp)
-                        .padding(bottom = 8.dp)
+                        .heightIn(max = 190.dp)
+                        .padding(bottom = 6.dp)
                 ) {
                     itemsIndexed(lineAnnotatedStrings) { index, annotatedLine ->
                         val lineNumber = index + 1
@@ -219,91 +245,87 @@ fun SynchronizedCodeXRaySheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (isLineActive) {
-                                        colors.electricVioletBright.copy(alpha = 0.14f)
-                                    } else {
-                                        Color.Transparent
-                                    }
+                                    if (isLineActive) colors.electricVioletBright.copy(alpha = 0.16f)
+                                    else Color.Transparent
                                 )
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
+                                    .padding(vertical = 2.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Left Neon Accent Bar for Active Line
                                 Box(
                                     modifier = Modifier
-                                        .width(4.dp)
-                                        .height(20.dp)
+                                        .width(3.dp)
+                                        .height(18.dp)
                                         .background(
                                             if (isLineActive) colors.electricVioletBright else Color.Transparent,
                                             RoundedCornerShape(2.dp)
                                         )
                                 )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                // Line Number Monospace Gutter
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = lineNumber.toString().padStart(2, ' '),
                                     style = typography.codeXRayBody.copy(
                                         color = if (isLineActive) colors.electricVioletBright else colors.textTelemetry,
-                                        fontWeight = if (isLineActive) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (isLineActive) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 11.sp
                                     ),
-                                    modifier = Modifier.width(24.dp)
+                                    modifier = Modifier.width(20.dp)
                                 )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                // Syntax Highlighted Line Text
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = annotatedLine,
                                     style = typography.codeXRayBody.copy(
-                                        color = colors.textPrimary
+                                        color = colors.textPrimary,
+                                        fontSize = 11.sp
                                     )
                                 )
                             }
 
-                            // Live Variable Watch Badges rendered beneath active line
-                            if (isLineActive && variableBindings.isNotEmpty()) {
+                            // Typed VariableWatch pills beneath active line
+                            if (isLineActive && variableWatches.isNotEmpty()) {
                                 FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 44.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                                        .padding(start = 34.dp, end = 12.dp, top = 3.dp, bottom = 5.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    variableBindings.forEach { (key, value) ->
+                                    variableWatches.forEach { watch ->
+                                        val valueColor = when (watch.tone) {
+                                            SemanticTone.RESOLVED_MINT -> colors.neonMint
+                                            SemanticTone.MUTATION_CORAL -> colors.coralFlame
+                                            SemanticTone.FOCUS_VIOLET -> colors.electricVioletBright
+                                            SemanticTone.NEUTRAL -> colors.textPrimary
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(colors.structuralSlate)
-                                                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(6.dp))
+                                                .border(1.dp, valueColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
                                                 Text(
-                                                    text = key,
+                                                    text = watch.name,
                                                     style = typography.hudMicroLabel.copy(
-                                                        color = colors.electricVioletBright,
-                                                        fontWeight = FontWeight.SemiBold
+                                                        color = colors.textTelemetry,
+                                                        fontWeight = FontWeight.Medium
                                                     )
                                                 )
                                                 Text(
                                                     text = "=",
-                                                    style = typography.hudMicroLabel.copy(
-                                                        color = colors.textTelemetry
-                                                    )
+                                                    style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
                                                 )
                                                 Text(
-                                                    text = value,
+                                                    text = watch.displayValue,
                                                     style = typography.hudMicroLabel.copy(
-                                                        color = colors.neonMint,
+                                                        color = valueColor,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 )
@@ -320,32 +342,58 @@ fun SynchronizedCodeXRaySheet(
     }
 }
 
-@Preview(name = "Synchronized Code X-Ray - Dark")
 @Composable
-private fun SynchronizedCodeXRaySheetPreview() {
-    UnravelTheme {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(UnravelTheme.colors.canvasVoid)
-                .padding(16.dp)
-        ) {
-            val sampleCode = """
-                var left = 0, right = items.size - 1
-                while (left < right) {
-                    val currentSum = arr[left] + arr[right]
-                    if (currentSum == target) return Pair(left, right)
-                    else if (currentSum < target) left++
-                    else right--
-                }
-                return null
-            """.trimIndent()
-
-            SynchronizedCodeXRaySheet(
-                codeSnippet = sampleCode,
-                activeLineIndex = 3,
-                variableBindings = persistentMapOf("left" to "2", "right" to "7", "currentSum" to "48", "target" to "50")
+private fun LanguageTogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) colors.electricVioletBright else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = typography.hudMicroLabel.copy(
+                color = if (selected) colors.textPrimary else colors.textTelemetry,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 9.sp
             )
-        }
+        )
     }
+}
+
+/**
+ * Backward-compatible alias delegating to [LiveCodeTraceSheet].
+ */
+@Composable
+fun SynchronizedCodeXRaySheet(
+    codeSnippet: String,
+    activeLineIndex: Int,
+    variableBindings: ImmutableMap<String, String>,
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = true,
+    hazeState: HazeState? = null
+) {
+    val lines = remember(codeSnippet) { codeSnippet.lines().toImmutableList() }
+    val watches = remember(variableBindings) {
+        variableBindings.map { (k, v) -> VariableWatch(k, v, SemanticTone.FOCUS_VIOLET) }.toImmutableList()
+    }
+    LiveCodeTraceSheet(
+        codeSpec = AlgorithmCodeSpec(plainLogicLines = lines, kotlinCodeLines = lines),
+        languageMode = CodeLanguageMode.KOTLIN,
+        plainLineIndex = activeLineIndex,
+        kotlinLineIndex = activeLineIndex,
+        variableWatches = watches,
+        onLanguageModeChange = {},
+        modifier = modifier,
+        initiallyExpanded = initiallyExpanded,
+        hazeState = hazeState
+    )
 }
