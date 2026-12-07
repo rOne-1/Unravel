@@ -22,6 +22,16 @@ interface SkillNodeDao {
     @Query("UPDATE skill_nodes SET isUnlocked = :isUnlocked WHERE id = :id")
     suspend fun updateUnlockedState(id: String, isUnlocked: Boolean)
 
+    @Query("UPDATE skill_nodes SET hasSeenConceptBlueprint = 1 WHERE id = :algorithmId")
+    suspend fun markConceptBlueprintSeen(algorithmId: String)
+
+    @Query(
+        "UPDATE skill_nodes SET hasCompletedGuidedLearn = 1, " +
+            "masteryState = CASE WHEN masteryState = 'UNEXPLORED' THEN 'TINKERED' ELSE masteryState END " +
+            "WHERE id = :algorithmId"
+    )
+    suspend fun markGuidedLearnCompleted(algorithmId: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSkillNodes(nodes: List<SkillNodeEntity>)
 
