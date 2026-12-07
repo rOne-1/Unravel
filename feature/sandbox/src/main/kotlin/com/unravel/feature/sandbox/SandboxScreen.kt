@@ -403,6 +403,22 @@ private fun SandboxZone1TopBar(
     }
 }
 
+internal fun shouldSuppressPredictCallouts(state: SandboxUiState): Boolean =
+    state.sandboxMode == SandboxMode.CHALLENGE_BE_THE_ALGO &&
+        state.currentFrame?.expectedUserAction != null &&
+        !state.isHintRevealed
+
+internal fun resolveGridCellPredictVertexId(
+    state: VisualStructureState.SpatialGridGraphState,
+    row: Int,
+    col: Int
+): String {
+    val vertex = state.vertices.firstOrNull {
+        it.gridRow == row && it.gridCol == col && !it.isObstacle
+    }
+    return vertex?.id?.toString() ?: "$row,$col"
+}
+
 @Composable
 private fun SandboxZone3CanvasViewport(
     state: SandboxUiState,
@@ -412,7 +428,11 @@ private fun SandboxZone3CanvasViewport(
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val currentFrame = state.currentFrame
-    val callouts = currentFrame?.narrative?.canvasCallouts ?: persistentListOf()
+    val callouts = if (shouldSuppressPredictCallouts(state)) {
+        persistentListOf()
+    } else {
+        currentFrame?.narrative?.canvasCallouts ?: persistentListOf()
+    }
     val safePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 
     Box(modifier = modifier) {
@@ -552,11 +572,14 @@ private fun SandboxZone3CanvasViewport(
                     onCellTap = { row, col ->
                         when (state.sandboxMode) {
                             SandboxMode.DIRECT_EDIT -> onIntent(SandboxIntent.DirectEditGridCell(row, col))
-                            SandboxMode.CHALLENGE_BE_THE_ALGO -> onIntent(
-                                SandboxIntent.SubmitChallengeAction(
-                                    ExpectedAction.ExpandFrontierNode("$row,$col")
+                            SandboxMode.CHALLENGE_BE_THE_ALGO -> {
+                                val resolvedId = resolveGridCellPredictVertexId(structure, row, col)
+                                onIntent(
+                                    SandboxIntent.SubmitChallengeAction(
+                                        ExpectedAction.ExpandFrontierNode(resolvedId)
+                                    )
                                 )
-                            )
+                            }
                             SandboxMode.PLAYBACK -> Unit
                         }
                     },

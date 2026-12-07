@@ -49,7 +49,8 @@ class SandboxViewModel(
     initialPreset: InputPreset = InputPreset.RANDOM,
     private val sessionRepository: SessionRepository? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val skillNodeDao: SkillNodeDao? = null
+    private val skillNodeDao: SkillNodeDao? = null,
+    resumeSession: Boolean = true
 ) : ViewModel() {
 
     private val _uiState: MutableStateFlow<SandboxUiState>
@@ -68,7 +69,7 @@ class SandboxViewModel(
     init {
         val blueprint = AlgorithmBlueprintRegistry.getBlueprint(initialAlgorithmId)
         val savedSession = sessionRepository?.getActiveSession()
-        val canResume = savedSession != null && savedSession.algorithmId == initialAlgorithmId.id
+        val canResume = resumeSession && savedSession != null && savedSession.algorithmId == initialAlgorithmId.id
 
         val restoredVariantId = if (canResume && savedSession.selectedVariantId.isNotBlank()) {
             blueprint.variantOrDefault(savedSession.selectedVariantId).variantId
@@ -420,6 +421,7 @@ class SandboxViewModel(
                         isHintRevealed = false
                     )
                 }
+                checkAndPersistPredictMastery()
                 schedulePredictAutoAdvanceToNextCheckpoint()
             }
             is ValidationResult.Invalid -> {
@@ -443,6 +445,27 @@ class SandboxViewModel(
             ValidationResult.NoActionExpected -> {
                 stepForward()
                 schedulePredictAutoAdvanceToNextCheckpoint()
+            }
+        }
+    }
+
+    private fun checkAndPersistPredictMastery() {
+        val state = _uiState.value
+        if (state.sandboxMode != SandboxMode.CHALLENGE_BE_THE_ALGO) return
+        if (state.challengeAttemptsTotal < 1) return
+
+        val hasRemainingCheckpoints = (state.currentFrameIndex until state.frames.size).any { idx ->
+            state.frames[idx].expectedUserAction != null
+        }
+        if (hasRemainingCheckpoints) return
+
+        val dao = skillNodeDao ?: return
+        val algoId = state.algorithmId.id
+        val earnedMastery = state.decisionSyncPercent >= 80
+        viewModelScope.launch(dispatcher) {
+            dao.markGuidedLearnCompleted(algoId)
+            if (earnedMastery) {
+                dao.updateMasteryState(algoId, "MASTERED")
             }
         }
     }
