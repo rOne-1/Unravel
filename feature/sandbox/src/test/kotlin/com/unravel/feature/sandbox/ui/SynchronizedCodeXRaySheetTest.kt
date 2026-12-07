@@ -1,9 +1,9 @@
 package com.unravel.feature.sandbox.ui
 
-import dev.snipme.highlights.Highlights
-import dev.snipme.highlights.model.ColorHighlight
-import dev.snipme.highlights.model.SyntaxLanguage
-import dev.snipme.highlights.model.SyntaxThemes
+import com.unravel.core.designsystem.theme.UnravelSyntaxHighlighter
+import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
+import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.CodeLanguageMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,62 +13,52 @@ import org.junit.jupiter.api.Test
 class SynchronizedCodeXRaySheetTest {
 
     @Test
-    @DisplayName("WP-28: Snipme Highlights parses Kotlin tokens and emits color highlights")
+    @DisplayName("WP-72: UnravelSyntaxHighlighter parses Kotlin & Plain Logic with 100% opaque alpha (fixes DEFECT-BETA-005)")
     fun testSyntaxHighlightingParsing() {
-        val snippet = """
-            fun binarySearch(arr: IntArray, target: Int): Int {
-                var low = 0
-                var high = arr.size - 1
-                return -1
+        val codeSpec = AlgorithmBlueprintRegistry.getCodeSpec(AlgorithmId.BINARY_SEARCH)
+
+        val kotlinStyled = UnravelSyntaxHighlighter.highlightLines(codeSpec.kotlinCodeLines, isKotlin = true)
+        val plainStyled = UnravelSyntaxHighlighter.highlightLines(codeSpec.plainLogicLines, isKotlin = false)
+
+        assertFalse(kotlinStyled.isEmpty())
+        assertFalse(plainStyled.isEmpty())
+
+        for (line in kotlinStyled + plainStyled) {
+            assertTrue(line.spanStyles.isNotEmpty(), "Every non-empty line must emit opaque token spans")
+            for (span in line.spanStyles) {
+                assertEquals(1.0f, span.item.color.alpha, "Token '${line.text.substring(span.start, span.end)}' must be 100% opaque")
             }
-        """.trimIndent()
-
-        val highlights = Highlights.Builder()
-            .code(snippet)
-            .language(SyntaxLanguage.KOTLIN)
-            .theme(SyntaxThemes.monokai(true))
-            .build()
-
-        val codeHighlights = highlights.getHighlights()
-        assertFalse(codeHighlights.isEmpty(), "Code highlights should not be empty")
-
-        val colorHighlights = codeHighlights.filterIsInstance<ColorHighlight>()
-        assertTrue(colorHighlights.isNotEmpty(), "Should contain ColorHighlights for keywords and literals")
-    }
-
-    @Test
-    @DisplayName("WP-28: Active line index maps correctly to 1-based line numbers")
-    fun testActiveLineMapping() {
-        val snippet = """
-            val left = 0
-            val right = arr.size - 1
-            while (left < right) {
-                left++
-            }
-        """.trimIndent()
-
-        val lines = snippet.lines()
-        assertEquals(5, lines.size)
-
-        fun isLineActive(lineIndex0Based: Int, activeLine1Based: Int): Boolean {
-            return (lineIndex0Based + 1) == activeLine1Based
         }
-
-        assertTrue(isLineActive(0, 1))
-        assertFalse(isLineActive(0, 2))
-        assertTrue(isLineActive(2, 3))
     }
 
     @Test
-    @DisplayName("WP-28: Variable bindings map accurately reflects runtime telemetry bindings")
-    fun testVariableBindingsFormatting() {
-        val bindings = mapOf(
-            "left" to "2",
-            "right" to "8",
-            "sum" to "42"
+    @DisplayName("WP-72: Active line index maps cleanly for both PLAIN_LOGIC and KOTLIN modes")
+    fun testActiveLineMapping() {
+        val spec = AlgorithmBlueprintRegistry.getCodeSpec(AlgorithmId.TWO_POINTERS)
+        val plainIdx = LiveCodeTraceHelper.resolveActiveLineIndex(
+            languageMode = CodeLanguageMode.PLAIN_LOGIC,
+            plainLineIndex = 3,
+            kotlinLineIndex = 4,
+            lineCount = spec.plainLogicLines.size
         )
+        val kotlinIdx = LiveCodeTraceHelper.resolveActiveLineIndex(
+            languageMode = CodeLanguageMode.KOTLIN,
+            plainLineIndex = 3,
+            kotlinLineIndex = 4,
+            lineCount = spec.kotlinCodeLines.size
+        )
+        assertEquals(3, plainIdx)
+        assertEquals(4, kotlinIdx)
+    }
 
-        val formattedEntries = bindings.map { "${it.key}=${it.value}" }
-        assertEquals(listOf("left=2", "right=8", "sum=42"), formattedEntries)
+    @Test
+    @DisplayName("WP-72: Collapsed 1-line peek extracts trimmed active executing line text")
+    fun testCollapsedOneLinePeek() {
+        val spec = AlgorithmBlueprintRegistry.getCodeSpec(AlgorithmId.BST_OPERATIONS, "bst_insert")
+        val plainPeek = LiveCodeTraceHelper.resolvePeekLineText(spec.plainLogicLines, activeLineIndex1Based = 3)
+        val kotlinPeek = LiveCodeTraceHelper.resolvePeekLineText(spec.kotlinCodeLines, activeLineIndex1Based = 3)
+
+        assertTrue(plainPeek.isNotBlank())
+        assertTrue(kotlinPeek.contains("<"), "Kotlin peek must preserve comparison operator '<'")
     }
 }

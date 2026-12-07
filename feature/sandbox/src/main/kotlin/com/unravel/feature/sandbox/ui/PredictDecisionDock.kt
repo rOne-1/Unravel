@@ -1,0 +1,251 @@
+package com.unravel.feature.sandbox.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.AlgorithmFrame
+import com.unravel.core.engine.model.ExpectedAction
+import com.unravel.core.engine.model.RotationDirection
+import com.unravel.core.engine.model.VisualStructureState
+import com.unravel.feature.sandbox.model.SandboxIntent
+import com.unravel.feature.sandbox.model.SandboxUiState
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.hazeBlur
+
+data class PredictChoice(
+    val label: String,
+    val action: ExpectedAction,
+    val isExpectedCorrect: Boolean
+)
+
+/**
+ * Pure semantic choice pill builder for Zone 6 [PredictDecisionDock] (WP-76 / JC-46).
+ */
+object PredictChoiceBuilder {
+    fun buildChoices(frame: AlgorithmFrame): List<PredictChoice> {
+        val expected = frame.expectedUserAction ?: return emptyList()
+        return when (expected) {
+            is ExpectedAction.SwapIndices -> {
+                val arr = (frame.structureState as? VisualStructureState.ArrayState)?.items
+                val vA = arr?.getOrNull(expected.indexA)?.value
+                val vB = arr?.getOrNull(expected.indexB)?.value
+                val swapLabel = if (vA != null && vB != null) "⇄ Swap $vA & $vB" else "⇄ Swap [${expected.indexA}, ${expected.indexB}]"
+                listOf(
+                    PredictChoice(swapLabel, expected, isExpectedCorrect = true),
+                    PredictChoice("→ Keep Order", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
+                )
+            }
+            ExpectedAction.KeepAndAdvance -> {
+                val active = (frame.structureState as? VisualStructureState.ArrayState)?.activeIndices?.sorted()
+                val distractor = if (active != null && active.size >= 2) {
+                    ExpectedAction.SwapIndices(active[0], active[1])
+                } else {
+                    ExpectedAction.SwapIndices(0, 1)
+                }
+                listOf(
+                    PredictChoice("⇄ Swap", distractor, isExpectedCorrect = false),
+                    PredictChoice("→ Keep Order", ExpectedAction.KeepAndAdvance, isExpectedCorrect = true)
+                )
+            }
+            is ExpectedAction.MovePointer -> {
+                val altIdx = if (expected.targetIndex > 0) expected.targetIndex - 1 else expected.targetIndex + 1
+                listOf(
+                    PredictChoice("Move ${expected.pointerName} → ${expected.targetIndex}", expected, isExpectedCorrect = true),
+                    PredictChoice("Move ${expected.pointerName} → $altIdx", ExpectedAction.MovePointer(expected.pointerName, altIdx), isExpectedCorrect = false)
+                )
+            }
+            is ExpectedAction.SelectBranch -> {
+                val tree = frame.structureState as? VisualStructureState.HierarchyTreeState
+                val activeNode = tree?.nodes?.firstOrNull { it.id.toString() == tree.activeNodeId }
+                val leftId = activeNode?.leftId?.toString()
+                val rightId = activeNode?.rightId?.toString()
+                val isLeftCorrect = leftId == expected.targetNodeId
+                val isRightCorrect = rightId == expected.targetNodeId
+                when {
+                    leftId != null && rightId != null -> listOf(
+                        PredictChoice("↙ Branch Left", ExpectedAction.SelectBranch(leftId), isExpectedCorrect = isLeftCorrect),
+                        PredictChoice("↘ Branch Right", ExpectedAction.SelectBranch(rightId), isExpectedCorrect = isRightCorrect)
+                    )
+                    else -> listOf(
+                        PredictChoice("↙ Branch Left", if (isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-left"), isExpectedCorrect = isLeftCorrect),
+                        PredictChoice("↘ Branch Right", if (!isLeftCorrect) expected else ExpectedAction.SelectBranch("wrong-right"), isExpectedCorrect = !isLeftCorrect)
+                    )
+                }
+            }
+            is ExpectedAction.RotateSubtree -> {
+                listOf(
+                    PredictChoice("↻ Rotate Right", ExpectedAction.RotateSubtree(expected.pivotNodeId, RotationDirection.RIGHT), isExpectedCorrect = expected.direction == RotationDirection.RIGHT),
+                    PredictChoice("↺ Rotate Left", ExpectedAction.RotateSubtree(expected.pivotNodeId, RotationDirection.LEFT), isExpectedCorrect = expected.direction == RotationDirection.LEFT)
+                )
+            }
+            is ExpectedAction.RewirePointer -> {
+                listOf(
+                    PredictChoice("Rewire Link", expected, isExpectedCorrect = true),
+                    PredictChoice("Keep Existing Link", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
+                )
+            }
+            is ExpectedAction.ExpandFrontierNode -> {
+                val graph = frame.structureState as? VisualStructureState.SpatialGridGraphState
+                val v = graph?.vertices?.firstOrNull { it.id.toString() == expected.vertexId }
+                val label = v?.label?.ifBlank { "(${v.gridRow},${v.gridCol})" } ?: "Next Cell"
+                listOf(
+                    PredictChoice("Expand $label", expected, isExpectedCorrect = true),
+                    PredictChoice("Skip Frontier", ExpectedAction.KeepAndAdvance, isExpectedCorrect = false)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Zone 6 PREDICT Mode Decision Dock (WP-76 / JC-46).
+ * Provides explicit semantic choice pills alongside direct canvas gestures,
+ * plus `[Show Hint]` after 2 consecutive misses on the same checkpoint.
+ */
+@Composable
+fun PredictDecisionDock(
+    state: SandboxUiState,
+    onIntent: (SandboxIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    val glass = UnravelTheme.glass
+    val frame = state.currentFrame
+
+    val choices = remember(frame) {
+        if (frame != null) PredictChoiceBuilder.buildChoices(frame) else emptyList()
+    }
+
+    val dockShape = RoundedCornerShape(16.dp)
+    val hazeModifier = if (hazeState != null) {
+        Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = glass.toHazeBlurStyle())
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(hazeModifier)
+            .clip(dockShape)
+            .background(colors.surfaceGlass)
+            .border(1.dp, colors.electricVioletBright.copy(alpha = 0.5f), dockShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (choices.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    choices.forEach { choice ->
+                        val isHintHighlighted = state.isHintRevealed && choice.isExpectedCorrect
+                        val pillShape = RoundedCornerShape(10.dp)
+                        val bg = if (isHintHighlighted) colors.neonMint.copy(alpha = 0.22f) else colors.structuralSlate
+                        val border = if (isHintHighlighted) colors.neonMint else colors.electricVioletBright.copy(alpha = 0.65f)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .background(bg)
+                                .border(1.5.dp, border, pillShape)
+                                .clickable { onIntent(SandboxIntent.SubmitChallengeAction(choice.action)) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = choice.label,
+                                style = typography.hudMicroLabel.copy(
+                                    color = if (isHintHighlighted) colors.neonMint else colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (state.consecutiveMissesOnFrame >= 2 && !state.isHintRevealed) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.electricVioletDeep.copy(alpha = 0.4f))
+                            .border(1.dp, colors.electricVioletBright, RoundedCornerShape(8.dp))
+                            .clickable { onIntent(SandboxIntent.RevealPredictHint) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Show Hint",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (state.currentFrameIndex >= state.totalFrames - 1) {
+                            "Checkpoint run complete (${state.decisionSyncPercent}% sync)"
+                        } else {
+                            "Advancing to next decision checkpoint..."
+                        },
+                        style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.electricVioletBright)
+                            .clickable {
+                                if (state.currentFrameIndex >= state.totalFrames - 1) {
+                                    onIntent(SandboxIntent.ResetDataset())
+                                } else {
+                                    onIntent(SandboxIntent.StepForward)
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (state.currentFrameIndex >= state.totalFrames - 1) "Restart" else "Next ▶",
+                            style = typography.hudMicroLabel.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2,42 +2,59 @@ package com.unravel.feature.sandbox.model
 
 import androidx.compose.runtime.Immutable
 import com.unravel.core.engine.generator.InputPreset
+import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
+import com.unravel.core.engine.model.AlgorithmCodeSpec
+import com.unravel.core.engine.model.AlgorithmConceptBlueprint
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.AlgorithmVariantSpec
+import com.unravel.core.engine.model.CodeLanguageMode
 import com.unravel.core.engine.model.SandboxCategory
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 
 /**
- * Operating modes for the Unravel interactive sandbox environment.
+ * Operating modes for the Unravel interactive sandbox environment (JC-43).
+ * Retains canonical enum constants for serialization/test compatibility while exposing
+ * beginner-clear V2 labels (`LEARN | BUILD | PREDICT`).
  */
-enum class SandboxMode {
-    /** Auto or manual stepping through deterministic sequence frames. */
-    PLAYBACK,
+enum class SandboxMode(
+    val displayLabel: String,
+    val modeDescription: String
+) {
+    /** Guided observation, step-by-step reasoning, and bidirectional scrubbing. */
+    PLAYBACK(
+        displayLabel = "LEARN",
+        modeDescription = "Watch or scrub step-by-step with live 'Why' causal explanations."
+    ),
 
-    /** Direct interactive mutation of input structures (drag values, insert nodes). */
-    DIRECT_EDIT,
+    /** Direct interactive mutation of input structures & curated stress-test presets. */
+    DIRECT_EDIT(
+        displayLabel = "BUILD",
+        modeDescription = "Reshape data or pick edge-case presets, then tap Unravel."
+    ),
 
-    /** Interactive "Be the Algorithm" challenge mode with gesture validation and streak scoring. */
-    CHALLENGE_BE_THE_ALGO
+    /** Active decision prediction with explicit choices and rule-based error diagnostics. */
+    CHALLENGE_BE_THE_ALGO(
+        displayLabel = "PREDICT",
+        modeDescription = "Predict the algorithm's next decision at each checkpoint."
+    )
 }
 
 /**
- * Immutable UI state model for the Sandbox MVI experience.
- *
- * @param algorithmId Canonical identifier of the active algorithm.
- * @param category Visualization category governing canvas rendering.
- * @param currentFrameIndex Active frame index within the sequence timeline.
- * @param totalFrames Total count of pre-computed deterministic sequence frames.
- * @param currentFrame The [AlgorithmFrame] rendered at [currentFrameIndex], or null if empty.
- * @param isPlaying True if ticker coroutine is currently advancing frames automatically.
- * @param playbackSpeed Execution speed multiplier (e.g. 0.25f, 0.5f, 1.0f, 2.0f, 4.0f).
- * @param sandboxMode Current operating mode ([SandboxMode.PLAYBACK], [SandboxMode.DIRECT_EDIT], or [SandboxMode.CHALLENGE_BE_THE_ALGO]).
- * @param challengeStreak Count of consecutive correct challenge actions submitted.
- * @param rejectionPulse True when an invalid move triggers visual rejection shake/pulse feedback.
- * @param frames Immutable list of all sequence frames for $O(1)$ random-access scrubbing.
- * @param codeSnippet Formatted pseudo-code or Kotlin snippet aligned with active line indices.
- * @param activePreset The active input generation preset used for initial state construction.
+ * Interactive brush tool active in BUILD mode for 2D spatial grids (JC-47).
+ */
+enum class BuildGridTool(val label: String) {
+    WALL("Wall"),
+    WEIGHT_3X("Weight 3x"),
+    MOVE_START("Start S"),
+    MOVE_GOAL("Goal G")
+}
+
+/**
+ * Immutable UI state model for the V2 Sandbox MVI experience (WP-70).
  */
 @Immutable
 data class SandboxUiState(
@@ -53,5 +70,22 @@ data class SandboxUiState(
     val rejectionPulse: Boolean = false,
     val frames: ImmutableList<AlgorithmFrame> = persistentListOf(),
     val codeSnippet: String = "",
-    val activePreset: InputPreset = InputPreset.RANDOM
-)
+    val activePreset: InputPreset = InputPreset.RANDOM,
+    val activeVariantId: String = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).defaultVariant.variantId,
+    val availableVariants: ImmutableList<AlgorithmVariantSpec> = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).variants,
+    val conceptBlueprint: AlgorithmConceptBlueprint = AlgorithmBlueprintRegistry.getBlueprint(algorithmId),
+    val codeSpec: AlgorithmCodeSpec = AlgorithmBlueprintRegistry.getCodeSpec(algorithmId, activeVariantId),
+    val codeLanguageMode: CodeLanguageMode = CodeLanguageMode.PLAIN_LOGIC,
+    val isConceptSheetVisible: Boolean = false,
+    val isReasoningExpanded: Boolean = true,
+    val challengeAttemptsTotal: Int = 0,
+    val challengeAttemptsCorrect: Int = 0,
+    val lastDiagnosticError: String? = null,
+    val consecutiveMissesOnFrame: Int = 0,
+    val isHintRevealed: Boolean = false,
+    val buildGridTool: BuildGridTool = BuildGridTool.WALL,
+    val dismissedModeBanners: ImmutableSet<SandboxMode> = persistentSetOf()
+) {
+    val decisionSyncPercent: Int
+        get() = if (challengeAttemptsTotal == 0) 0 else (challengeAttemptsCorrect * 100) / challengeAttemptsTotal
+}

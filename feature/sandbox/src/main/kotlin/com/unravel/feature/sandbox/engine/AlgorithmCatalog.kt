@@ -17,192 +17,41 @@ import com.unravel.core.engine.generator.SlidingWindowGenerator
 import com.unravel.core.engine.generator.StackQueueGenerator
 import com.unravel.core.engine.generator.TwoPointersGenerator
 import com.unravel.core.engine.layout.GraphLayoutEngine
+import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmGenerator
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.TreeNode
 import com.unravel.core.engine.model.VisualStructureState
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /**
- * Registry providing pre-computed or on-demand deterministic sequence generation
- * and canonical syntax code snippets for all 14 curriculum algorithms.
+ * Registry dispatching deterministic sequence generation for all 14 curriculum algorithms
+ * and their selectable sub-variants.
+ *
+ * Code snippets are sourced exclusively from [AlgorithmBlueprintRegistry] in `:core:dsa-engine` (SP-3).
  */
+@OptIn(ExperimentalUuidApi::class)
 object AlgorithmCatalog {
 
     /**
-     * Generates the deterministic sequence frames for a given algorithm and preset.
+     * Generates deterministic sequence frames for an [algorithmId], [preset], and optional [variantId].
      */
     fun generateFrames(
         algorithmId: AlgorithmId,
         preset: InputPreset = InputPreset.RANDOM,
         arraySize: Int = 10,
-        seed: Long? = 42L
+        seed: Long? = 42L,
+        variantId: String? = null
     ): ImmutableList<AlgorithmFrame> {
+        val effectiveVariant = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).variantOrDefault(variantId).variantId
         val (generator, initialState) = createGeneratorAndState(algorithmId, preset, arraySize, seed)
         @Suppress("UNCHECKED_CAST")
         val typedGenerator = generator as AlgorithmGenerator<VisualStructureState>
-        return typedGenerator.generateFrames(initialState)
-    }
-
-    /**
-     * Returns the formatted source code representation aligned with 1-based active line indices.
-     */
-    fun getCodeSnippet(algorithmId: AlgorithmId): String {
-        return when (algorithmId) {
-            AlgorithmId.TWO_POINTERS -> """
-                var left = 0, right = items.size - 1
-                while (left < right) {
-                    val currentSum = arr[left] + arr[right]
-                    if (currentSum == target) return Pair(left, right)
-                    else if (currentSum < target) left++
-                    else right--
-                }
-                return null
-            """.trimIndent()
-
-            AlgorithmId.SLIDING_WINDOW -> """
-                var windowSum = 0, maxSeen = 0
-                for (right in 0 until n) {
-                    windowSum += arr[right]
-                    if (right >= k) {
-                        windowSum -= arr[right - k]
-                    }
-                    maxSeen = maxOf(maxSeen, windowSum)
-                }
-                return maxSeen
-            """.trimIndent()
-
-            AlgorithmId.BINARY_SEARCH -> """
-                var low = 0, high = n - 1
-                while (low <= high) {
-                    val mid = low + (high - low) / 2
-                    if (arr[mid] == target) {
-                        return mid
-                    } else if (arr[mid] < target) {
-                        low = mid + 1
-                    } else {
-                        high = mid - 1
-                    }
-                }
-                return -1
-            """.trimIndent()
-
-            AlgorithmId.BUBBLE_SORT -> """
-                for (i in 0 until n - 1) {
-                    for (j in 0 until n - i - 1) {
-                        if (arr[j] > arr[j + 1]) {
-                            swap(arr, j, j + 1)
-                        }
-                    }
-                }
-            """.trimIndent()
-
-            AlgorithmId.INSERTION_SORT -> """
-                for (i in 1 until n) {
-                    val key = arr[i]
-                    var j = i - 1
-                    while (j >= 0 && arr[j] > key) {
-                        arr[j + 1] = arr[j]
-                        j--
-                    }
-                    arr[j + 1] = key
-                }
-            """.trimIndent()
-
-            AlgorithmId.MERGE_SORT -> """
-                fun mergeSort(arr, low, high) {
-                    if (low >= high) return
-                    val mid = low + (high - low) / 2
-                    mergeSort(arr, low, mid)
-                    mergeSort(arr, mid + 1, high)
-                    merge(arr, low, mid, high)
-                }
-            """.trimIndent()
-
-            AlgorithmId.QUICK_SORT -> """
-                fun quickSort(arr, low, high) {
-                    if (low >= high) return
-                    val pivot = partition(arr, low, high)
-                    quickSort(arr, low, pivot - 1)
-                    quickSort(arr, pivot + 1, high)
-                }
-            """.trimIndent()
-
-            AlgorithmId.LINKED_LIST_REVERSAL -> """
-                var prev: Node? = null, curr = head
-                while (curr != null) {
-                    val next = curr.next
-                    curr.next = prev
-                    prev = curr
-                    curr = next
-                }
-                return prev
-            """.trimIndent()
-
-            AlgorithmId.FLOYD_CYCLE -> """
-                var slow = head, fast = head
-                while (fast != null && fast.next != null) {
-                    slow = slow.next
-                    fast = fast.next.next
-                    if (slow == fast) return true
-                }
-                return false
-            """.trimIndent()
-
-            AlgorithmId.STACK_QUEUE_LIFO_FIFO -> """
-                fun push(item: T) { stack.addLast(item) }
-                fun pop(): T { return stack.removeLast() }
-                fun enqueue(item: T) { queue.addLast(item) }
-                fun dequeue(): T { return queue.removeFirst() }
-            """.trimIndent()
-
-            AlgorithmId.BST_OPERATIONS -> """
-                fun insert(root: Node?, value: Int): Node {
-                    if (root == null) return Node(value)
-                    if (value < root.value) root.left = insert(root.left, value)
-                    else root.right = insert(root.right, value)
-                    return root
-                }
-            """.trimIndent()
-
-            AlgorithmId.AVL_ROTATIONS -> """
-                val balance = getBalance(node)
-                if (balance > 1 && value < node.left.value) rotateRight(node)
-                if (balance < -1 && value > node.right.value) rotateLeft(node)
-                if (balance > 1 && value > node.left.value) rotateLeftRight(node)
-                if (balance < -1 && value < node.right.value) rotateRightLeft(node)
-            """.trimIndent()
-
-            AlgorithmId.GRAPH_BFS_DFS -> """
-                queue.add(startNode)
-                visited.add(startNode)
-                while (queue.isNotEmpty()) {
-                    val curr = queue.removeFirst()
-                    for (neighbor in curr.neighbors) {
-                        if (neighbor !in visited) {
-                            visited.add(neighbor)
-                            queue.add(neighbor)
-                        }
-                    }
-                }
-            """.trimIndent()
-
-            AlgorithmId.DIJKSTRA_ASTAR -> """
-                pq.add(startNode, priority = 0)
-                dist[startNode] = 0
-                while (pq.isNotEmpty()) {
-                    val curr = pq.extractMin()
-                    for (edge in curr.edges) {
-                        val newDist = dist[curr] + edge.weight + heuristic(edge.target)
-                        if (newDist < dist[edge.target]) {
-                            dist[edge.target] = newDist
-                            pq.insertOrUpdate(edge.target, newDist)
-                        }
-                    }
-                }
-            """.trimIndent()
-        }
+        return typedGenerator.generateFrames(initialState, effectiveVariant)
     }
 
     /**
@@ -210,12 +59,14 @@ object AlgorithmCatalog {
      */
     fun generateFramesWithCustomState(
         algorithmId: AlgorithmId,
-        initialState: VisualStructureState
+        initialState: VisualStructureState,
+        variantId: String? = null
     ): ImmutableList<AlgorithmFrame> {
+        val effectiveVariant = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).variantOrDefault(variantId).variantId
         val generator = createGenerator(algorithmId)
         @Suppress("UNCHECKED_CAST")
         val typedGenerator = generator as AlgorithmGenerator<VisualStructureState>
-        return typedGenerator.generateFrames(initialState)
+        return typedGenerator.generateFrames(initialState, effectiveVariant)
     }
 
     fun createGenerator(algorithmId: AlgorithmId): AlgorithmGenerator<*> {
@@ -247,18 +98,85 @@ object AlgorithmCatalog {
         val initialState = when (algorithmId) {
             AlgorithmId.TWO_POINTERS -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
             AlgorithmId.SLIDING_WINDOW -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
-            AlgorithmId.BINARY_SEARCH -> InputPresetGenerator.generateInitialState(InputPreset.NEARLY_SORTED, size = arraySize, seed = seed)
+            AlgorithmId.BINARY_SEARCH -> InputPresetGenerator.generateInitialState(
+                if (preset == InputPreset.REVERSED) InputPreset.RANDOM else preset,
+                size = arraySize,
+                seed = seed
+            )
             AlgorithmId.BUBBLE_SORT -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
             AlgorithmId.INSERTION_SORT -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
             AlgorithmId.MERGE_SORT -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
             AlgorithmId.QUICK_SORT -> InputPresetGenerator.generateInitialState(preset, size = arraySize, seed = seed)
-            AlgorithmId.LINKED_LIST_REVERSAL -> InputPresetGenerator.generateLinkedListState(listOf(12, 24, 36, 48, 60))
-            AlgorithmId.FLOYD_CYCLE -> InputPresetGenerator.generateLinkedListState(listOf(10, 20, 30, 40, 50, 60, 70), cycleEntryIndex = 3)
+            AlgorithmId.LINKED_LIST_REVERSAL -> {
+                val values = when (preset) {
+                    InputPreset.REVERSED -> listOf(60, 48, 36, 24, 12)
+                    InputPreset.DUPLICATES -> listOf(20, 40, 20, 60, 40)
+                    else -> listOf(12, 24, 36, 48, 60)
+                }
+                InputPresetGenerator.generateLinkedListState(values)
+            }
+            AlgorithmId.FLOYD_CYCLE -> {
+                val values = listOf(10, 20, 30, 40, 50, 60, 70)
+                val entryIdx = when (preset) {
+                    InputPreset.REVERSED -> null // No cycle (acyclic tail)
+                    InputPreset.NEARLY_SORTED -> 1 // Early cycle
+                    InputPreset.DUPLICATES -> 5 // Late cycle
+                    InputPreset.RANDOM -> 3
+                }
+                InputPresetGenerator.generateLinkedListState(values, cycleEntryIndex = entryIdx)
+            }
             AlgorithmId.STACK_QUEUE_LIFO_FIFO -> InputPresetGenerator.generateLinkedListState(listOf(5, 15, 25, 35))
-            AlgorithmId.BST_OPERATIONS -> VisualStructureState.HierarchyTreeState(nodes = persistentListOf())
-            AlgorithmId.AVL_ROTATIONS -> VisualStructureState.HierarchyTreeState(nodes = persistentListOf())
-            AlgorithmId.GRAPH_BFS_DFS -> GraphLayoutEngine.layoutGrid(rows = 3, cols = 4, obstacles = setOf(Pair(1, 1), Pair(1, 2)))
-            AlgorithmId.DIJKSTRA_ASTAR -> GraphLayoutEngine.layoutGrid(rows = 4, cols = 4, obstacles = setOf(Pair(1, 1), Pair(2, 2)))
+            AlgorithmId.BST_OPERATIONS -> {
+                val values = when (preset) {
+                    InputPreset.NEARLY_SORTED -> listOf(10, 20, 30, 40, 50, 60) // Skewed O(n) worst case
+                    InputPreset.REVERSED -> listOf(50, 20, 40, 30, 70, 60) // Zig-zag
+                    else -> listOf(50, 30, 70, 20, 40, 60, 80) // Balanced
+                }
+                VisualStructureState.HierarchyTreeState(
+                    nodes = values.map { TreeNode(id = Uuid.random(), value = it) }.toImmutableList(),
+                    showBalanceMetrics = false
+                )
+            }
+            AlgorithmId.AVL_ROTATIONS -> {
+                val values = when (preset) {
+                    InputPreset.NEARLY_SORTED -> listOf(10, 20, 30, 40, 50, 60)
+                    InputPreset.REVERSED -> listOf(60, 50, 40, 30, 20, 10)
+                    else -> listOf(10, 20, 30, 40, 50, 25)
+                }
+                VisualStructureState.HierarchyTreeState(
+                    nodes = values.map { TreeNode(id = Uuid.random(), value = it) }.toImmutableList(),
+                    showBalanceMetrics = true
+                )
+            }
+            AlgorithmId.GRAPH_BFS_DFS -> {
+                val obstacles = when (preset) {
+                    InputPreset.NEARLY_SORTED -> emptySet() // Open field
+                    InputPreset.REVERSED -> setOf(Pair(0, 2), Pair(1, 2), Pair(2, 2)) // Blocked wall
+                    else -> setOf(Pair(1, 1), Pair(1, 2))
+                }
+                GraphLayoutEngine.layoutGrid(rows = 3, cols = 4, obstacles = obstacles)
+            }
+            AlgorithmId.DIJKSTRA_ASTAR -> {
+                val base = when (preset) {
+                    InputPreset.NEARLY_SORTED -> GraphLayoutEngine.layoutGrid(rows = 4, cols = 4, obstacles = emptySet())
+                    InputPreset.REVERSED -> GraphLayoutEngine.layoutGrid(
+                        rows = 4, cols = 4,
+                        obstacles = setOf(Pair(1, 1), Pair(1, 2), Pair(2, 2), Pair(3, 1))
+                    )
+                    InputPreset.DUPLICATES -> {
+                        val open = GraphLayoutEngine.layoutGrid(rows = 4, cols = 4, obstacles = emptySet())
+                        val weightedVertices = open.vertices.map { v ->
+                            if (v.gridRow in 1..2 && v.gridCol in 1..2) v.copy(weight = 3) else v
+                        }.toImmutableList()
+                        open.copy(vertices = weightedVertices)
+                    }
+                    InputPreset.RANDOM -> GraphLayoutEngine.layoutGrid(
+                        rows = 4, cols = 4,
+                        obstacles = setOf(Pair(1, 1), Pair(2, 2))
+                    )
+                }
+                base
+            }
         }
         return Pair(generator, initialState)
     }

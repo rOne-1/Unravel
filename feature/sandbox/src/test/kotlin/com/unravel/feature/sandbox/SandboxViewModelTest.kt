@@ -1,13 +1,18 @@
 package com.unravel.feature.sandbox
 
 import app.cash.turbine.test
+import com.unravel.core.database.dao.SkillNodeDao
+import com.unravel.core.database.entity.SkillNodeEntity
 import com.unravel.core.database.model.ActiveSessionPreferences
 import com.unravel.core.database.repository.SessionRepository
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.CodeLanguageMode
 import com.unravel.core.engine.model.ExpectedAction
 import com.unravel.core.engine.model.VisualStructureState
+import com.unravel.feature.sandbox.model.BuildGridTool
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxMode
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -321,5 +326,148 @@ class SandboxViewModelTest {
         assertFalse(cell11Post.isObstacle)
         assertEquals(0, viewModel.uiState.value.currentFrameIndex)
         assertTrue(viewModel.uiState.value.totalFrames > 0)
+    }
+
+    @Test
+    @DisplayName("WP-70: Variant switching, dual code language toggle, and persistence")
+    fun testVariantAndCodeLanguagePersistence() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val fakeRepo = FakeSessionRepository()
+        val viewModel = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.GRAPH_BFS_DFS,
+            sessionRepository = fakeRepo,
+            dispatcher = testDispatcher
+        )
+
+        assertEquals("bfs_wavefront", viewModel.uiState.value.activeVariantId)
+        assertEquals(CodeLanguageMode.PLAIN_LOGIC, viewModel.uiState.value.codeLanguageMode)
+
+        viewModel.processIntent(SandboxIntent.SelectVariant("dfs_backtrack"))
+        viewModel.processIntent(SandboxIntent.SetCodeLanguageMode(CodeLanguageMode.KOTLIN))
+        advanceUntilIdle()
+
+        assertEquals("dfs_backtrack", viewModel.uiState.value.activeVariantId)
+        assertEquals(CodeLanguageMode.KOTLIN, viewModel.uiState.value.codeLanguageMode)
+        assertEquals("dfs_backtrack", fakeRepo.getActiveSession().selectedVariantId)
+        assertEquals("KOTLIN", fakeRepo.getActiveSession().codeLanguageMode)
+    }
+
+    @Test
+    @DisplayName("WP-70: PREDICT mode auto-advances past passive frames and tracks diagnostic errors + hint reveal")
+    fun testPredictAutoAdvanceAndDiagnostics() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.TWO_POINTERS,
+            dispatcher = testDispatcher
+        )
+
+        // Frame 0 is SETUP (expectedUserAction == null)
+        assertEquals(null, viewModel.uiState.value.currentFrame?.expectedUserAction)
+
+        viewModel.processIntent(SandboxIntent.SetMode(SandboxMode.CHALLENGE_BE_THE_ALGO))
+        advanceTimeBy(SandboxViewModel.PREDICT_AUTO_ADVANCE_MS * 4)
+
+        // Auto-advanced cleanly onto the first decision checkpoint
+        assertNotNull(viewModel.uiState.value.currentFrame?.expectedUserAction)
+
+        // Two consecutive misses populate lastDiagnosticError and allow RevealPredictHint
+        viewModel.processIntent(SandboxIntent.SubmitChallengeAction(ExpectedAction.SwapIndices(99, 98)))
+        assertEquals(1, viewModel.uiState.value.consecutiveMissesOnFrame)
+        assertNotNull(viewModel.uiState.value.lastDiagnosticError)
+
+        viewModel.processIntent(SandboxIntent.SubmitChallengeAction(ExpectedAction.SwapIndices(99, 98)))
+        assertEquals(2, viewModel.uiState.value.consecutiveMissesOnFrame)
+        viewModel.processIntent(SandboxIntent.RevealPredictHint)
+        assertTrue(viewModel.uiState.value.isHintRevealed)
+    }
+
+    @Test
+    @DisplayName("WP-70: Blueprint auto-open, dismissal persistence, and guided LEARN completion")
+    fun testBlueprintAutoOpenAndGuidedLearnPersistence() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val initialNode = SkillNodeEntity(
+            id = AlgorithmId.BINARY_SEARCH.id,
+            title = "Binary Search",
+            category = "ARRAY_POINTER",
+            clusterIndex = 1,
+            prerequisiteIds = emptyList(),
+            masteryState = "UNEXPLORED",
+            isUnlocked = true,
+            hasSeenConceptBlueprint = false,
+            hasCompletedGuidedLearn = false
+        )
+        val fakeDao = object : SkillNodeDao {
+            private val map = mutableMapOf(initialNode.id to initialNode)
+            private val flow = MutableStateFlow(listOf(initialNode))
+            override fun getAllSkillNodes(): Flow<List<SkillNodeEntity>> = flow
+            override suspend fun getSkillNodeById(id: String): SkillNodeEntity? = map[id]
+            override suspend fun updateMasteryState(id: String, masteryState: String) {
+                map[id]?.let { map[id] = it.copy(masteryState = masteryState) }
+            }
+            override suspend fun updateUnlockedState(id: String, isUnlocked: Boolean) {
+                map[id]?.let { map[id] = it.copy(isUnlocked = isUnlocked) }
+            }
+            override suspend fun insertSkillNodes(nodes: List<SkillNodeEntity>) { nodes.forEach { map[it.id] = it } }
+            override suspend fun insertSkillNode(node: SkillNodeEntity) { map[node.id] = node }
+            override suspend fun getSkillNodeCount(): Int = map.size
+        }
+
+        val viewModel = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BINARY_SEARCH,
+            dispatcher = testDispatcher,
+            skillNodeDao = fakeDao
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isConceptSheetVisible, "Unseen blueprint must auto-open")
+
+        viewModel.processIntent(SandboxIntent.DismissConceptSheet)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isConceptSheetVisible)
+        assertTrue(fakeDao.getSkillNodeById(AlgorithmId.BINARY_SEARCH.id)!!.hasSeenConceptBlueprint)
+
+        // Reaching final frame in LEARN mode marks guided learn completed and elevates UNEXPLORED -> TINKERED
+        viewModel.processIntent(SandboxIntent.SeekToStep(viewModel.uiState.value.totalFrames - 1))
+        advanceUntilIdle()
+        val updated = fakeDao.getSkillNodeById(AlgorithmId.BINARY_SEARCH.id)!!
+        assertTrue(updated.hasCompletedGuidedLearn)
+        assertEquals("TINKERED", updated.masteryState)
+    }
+
+    @Test
+    @DisplayName("WP-70: BUILD mutators work across all 4 categories and CommitBuildAndUnravel returns to LEARN")
+    fun testAllFourBuildMutatorsAndCommit() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        // 1. Array add/remove/target
+        val arrayVm = SandboxViewModel(AlgorithmId.BINARY_SEARCH, dispatcher = testDispatcher)
+        arrayVm.processIntent(SandboxIntent.SetMode(SandboxMode.DIRECT_EDIT))
+        val initSize = (arrayVm.uiState.value.currentFrame!!.structureState as VisualStructureState.ArrayState).items.size
+        arrayVm.processIntent(SandboxIntent.DirectEditAddArrayElement)
+        assertEquals(initSize + 1, (arrayVm.uiState.value.currentFrame!!.structureState as VisualStructureState.ArrayState).items.size)
+        arrayVm.processIntent(SandboxIntent.DirectEditRemoveArrayElement)
+        assertEquals(initSize, (arrayVm.uiState.value.currentFrame!!.structureState as VisualStructureState.ArrayState).items.size)
+        arrayVm.processIntent(SandboxIntent.DirectEditAdjustTarget(5))
+        arrayVm.processIntent(SandboxIntent.CommitBuildAndUnravel)
+        assertEquals(SandboxMode.PLAYBACK, arrayVm.uiState.value.sandboxMode)
+
+        // 2. Tree insert
+        val treeVm = SandboxViewModel(AlgorithmId.BST_OPERATIONS, dispatcher = testDispatcher)
+        treeVm.processIntent(SandboxIntent.DirectEditInsertTreeNode(45))
+        assertTrue(treeVm.uiState.value.totalFrames > 0)
+
+        // 3. Linked push/pop
+        val linkedVm = SandboxViewModel(AlgorithmId.LINKED_LIST_REVERSAL, dispatcher = testDispatcher)
+        val initNodes = (linkedVm.uiState.value.currentFrame!!.structureState as VisualStructureState.LinkedNodeState).nodes.size
+        linkedVm.processIntent(SandboxIntent.DirectEditPushLinkedNode(77))
+        assertEquals(initNodes + 1, (linkedVm.uiState.value.currentFrame!!.structureState as VisualStructureState.LinkedNodeState).nodes.size)
+        linkedVm.processIntent(SandboxIntent.DirectEditPopLinkedNode)
+        assertEquals(initNodes, (linkedVm.uiState.value.currentFrame!!.structureState as VisualStructureState.LinkedNodeState).nodes.size)
+
+        // 4. Grid weighted terrain paint
+        val gridVm = SandboxViewModel(AlgorithmId.DIJKSTRA_ASTAR, dispatcher = testDispatcher)
+        gridVm.processIntent(SandboxIntent.SelectBuildGridTool(BuildGridTool.WEIGHT_3X))
+        gridVm.processIntent(SandboxIntent.DirectEditGridCell(0, 1))
+        val gridState = gridVm.uiState.value.currentFrame!!.structureState as VisualStructureState.SpatialGridGraphState
+        assertEquals(3, gridState.vertices.first { it.gridRow == 0 && it.gridCol == 1 }.weight)
     }
 }
