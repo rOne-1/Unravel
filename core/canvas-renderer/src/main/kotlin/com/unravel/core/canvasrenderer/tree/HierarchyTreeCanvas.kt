@@ -27,6 +27,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
@@ -483,10 +484,38 @@ fun HierarchyTreeCanvas(
             when (val anchor = callout.anchor) {
                 is CalloutAnchor.NodeId -> {
                     val pos = layout.nodeCenters[anchor.nodeId] ?: continue
+                    val calloutMeasure = textMeasurer.measure(callout.label, style = badgeTextStyle)
+                    val pillH = calloutMeasure.size.height + 6.dp.toPx()
+                    val node = nodeMap[anchor.nodeId]
+                    val bfObstacleTop: Float
+                    val bfObstacleBottom: Float
+                    if (state.showBalanceMetrics && node != null) {
+                        val bfMeasure = textMeasurer.measure("BF:${node.balanceFactor}", badgeTextStyle)
+                        val badgeH = bfMeasure.size.height + 3.dp.toPx()
+                        bfObstacleTop = (pos.y - nodeRadiusPx - badgeH / 2f)
+                            .coerceIn(padTopPx, (size.height - padBottomPx - badgeH).coerceAtLeast(padTopPx))
+                        val hMeasure = textMeasurer.measure("h:${node.height}", heightTextStyle)
+                        val hY = (pos.y + nodeRadiusPx + 2.dp.toPx())
+                            .coerceAtMost(((layout.trayRect?.top ?: (size.height - padBottomPx)) - hMeasure.size.height).coerceAtLeast(padTopPx))
+                        bfObstacleBottom = hY + hMeasure.size.height
+                    } else {
+                        bfObstacleTop = pos.y - nodeRadiusPx
+                        bfObstacleBottom = pos.y + nodeRadiusPx
+                    }
+                    val resolvedTopY = CanvasCalloutRenderer.computeDeCollidedCalloutTopY(
+                        desiredTopY = pos.y - nodeRadiusPx - pillH - 6.dp.toPx(),
+                        pillHeight = pillH,
+                        hasObstacle = state.showBalanceMetrics && node != null,
+                        obstacleTop = bfObstacleTop,
+                        obstacleBottom = bfObstacleBottom,
+                        minTopPx = padTopPx + 2.dp.toPx(),
+                        maxBottomPx = (layout.trayRect?.top ?: (size.height - padBottomPx)) - 2.dp.toPx(),
+                        gapPx = 6.dp.toPx()
+                    )
                     drawCalloutPill(
                         label = callout.label,
                         desiredCenterX = pos.x,
-                        desiredTopY = pos.y - nodeRadiusPx - 24.dp.toPx(),
+                        desiredTopY = resolvedTopY,
                         tone = callout.tone,
                         colors = colors,
                         textMeasurer = textMeasurer,
