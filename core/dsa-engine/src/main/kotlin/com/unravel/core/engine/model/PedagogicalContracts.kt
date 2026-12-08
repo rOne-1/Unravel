@@ -134,6 +134,28 @@ data class AlgorithmVariantSpec(
 )
 
 /**
+ * Progressive comprehension lens controlling whether Unravel speaks in everyday human English
+ * (Stage 1 default) or CS terminology + synchronized code (Stage 3) (WP-89 / JC-57).
+ */
+@Serializable
+enum class ExperienceLens {
+    EVERYDAY,
+    TECHNICAL_CODE
+}
+
+/**
+ * Concept-to-CS vocabulary bridge entry translating an everyday human phrase into its
+ * canonical Computer Science term and code expression (WP-89 / Blueprint §1.2).
+ */
+@Serializable
+data class BridgeTerm(
+    val everydayTerm: String,
+    val csTerm: String,
+    val plainMeaning: String,
+    val codeSnippetHint: String
+)
+
+/**
  * Static pedagogical metadata and conceptual primer for an [AlgorithmId] (stored once, 0 bytes per frame).
  */
 @Serializable
@@ -144,7 +166,13 @@ data class AlgorithmConceptBlueprint(
     val coreInvariantRule: String,
     val tieBreakerSummary: String,
     val worstCaseTrigger: String,
-    val variants: @Serializable(with = ImmutableListSerializer::class) ImmutableList<AlgorithmVariantSpec>
+    val variants: @Serializable(with = ImmutableListSerializer::class) ImmutableList<AlgorithmVariantSpec>,
+    val everydaySubtitle: String = "",
+    val everydayAnalogy: String = "",
+    val goldenRulePlain: String = "",
+    val tieRulePlain: String = "",
+    val speedIntuitionPlain: String = "",
+    val bridgeTerms: @Serializable(with = ImmutableListSerializer::class) ImmutableList<BridgeTerm> = persistentListOf()
 ) {
     val defaultVariant: AlgorithmVariantSpec
         get() = variants.first()

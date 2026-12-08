@@ -628,11 +628,15 @@ object AlgorithmBlueprintRegistry {
         )
     )
 
+    private val enrichedBlueprints: Map<AlgorithmId, AlgorithmConceptBlueprint> by lazy {
+        blueprints.mapValues { (_, bp) -> EverydayBlueprintCatalog.enrich(bp) }
+    }
+
     fun getBlueprint(algorithmId: AlgorithmId): AlgorithmConceptBlueprint =
-        blueprints.getValue(algorithmId)
+        enrichedBlueprints.getValue(algorithmId)
 
     fun allBlueprints(): ImmutableList<AlgorithmConceptBlueprint> =
-        AlgorithmId.entries.map { blueprints.getValue(it) }.let { list ->
+        AlgorithmId.entries.map { enrichedBlueprints.getValue(it) }.let { list ->
             kotlinx.collections.immutable.persistentListOf(*list.toTypedArray())
         }
 
