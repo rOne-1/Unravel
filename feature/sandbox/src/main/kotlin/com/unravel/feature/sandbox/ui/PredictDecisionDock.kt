@@ -2,7 +2,6 @@ package com.unravel.feature.sandbox.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -220,18 +219,21 @@ fun PredictDecisionDock(
                                 .clip(pillShape)
                                 .background(bg)
                                 .border(1.5.dp, border, pillShape)
-                                .clickable { onIntent(SandboxIntent.SubmitChallengeAction(choice.action)) }
+                                .unravelAccessibleClick(
+                                    contentDescription = "Choose ${choice.label}",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SandboxIntent.SubmitChallengeAction(choice.action)) }
+                                )
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = choice.label,
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.pillLabelAccessible.copy(
                                     color = if (isHintHighlighted) colors.neonMint else colors.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
+                                    fontWeight = FontWeight.Bold
                                 ),
-                                maxLines = 1
+                                maxLines = 2
                             )
                         }
                     }
@@ -298,24 +300,34 @@ fun PredictDecisionDock(
                         } else {
                             "Advancing to next decision checkpoint..."
                         },
-                        style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                        style = typography.captionAccessible.copy(color = colors.textTelemetry),
+                        modifier = Modifier.weight(1f)
                     )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.electricVioletBright)
-                            .clickable {
-                                if (state.currentFrameIndex >= state.totalFrames - 1) {
-                                    onIntent(SandboxIntent.ResetDataset())
+                            .unravelAccessibleClick(
+                                contentDescription = if (state.currentFrameIndex >= state.totalFrames - 1) {
+                                    "Restart checkpoint run"
                                 } else {
-                                    onIntent(SandboxIntent.StepForward)
+                                    "Advance to next decision checkpoint"
+                                },
+                                role = Role.Button,
+                                onClick = {
+                                    if (state.currentFrameIndex >= state.totalFrames - 1) {
+                                        onIntent(SandboxIntent.ResetDataset())
+                                    } else {
+                                        onIntent(SandboxIntent.StepForward)
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (state.currentFrameIndex >= state.totalFrames - 1) "Restart" else "Next ▶",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )

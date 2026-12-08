@@ -2,7 +2,6 @@ package com.unravel.feature.sandbox.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -187,7 +186,7 @@ fun BuildModeWorkbenchDock(
                             }
                             Text(
                                 text = "Tap node to delete",
-                                style = typography.hudMicroLabel.copy(color = colors.textTelemetry, fontSize = 9.sp)
+                                style = typography.captionAccessible.copy(color = colors.textTelemetry)
                             )
                         }
                         SandboxCategory.LINKED_STACK_QUEUE -> {
@@ -275,15 +274,20 @@ private fun WorkbenchChip(
             .clip(shape)
             .background(if (selected) colors.electricVioletDeep else colors.structuralSlateMuted)
             .border(1.dp, if (selected) colors.electricVioletBright else colors.surfaceGlassBorder, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .unravelAccessibleClick(
+                contentDescription = label,
+                role = Role.Tab,
+                stateDescription = if (selected) "Selected" else "Not selected",
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = if (selected) colors.textPrimary else colors.textTelemetry,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 10.sp
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             maxLines = 1
         )
@@ -303,15 +307,19 @@ private fun WorkbenchActionPill(
             .clip(shape)
             .background(colors.structuralSlate)
             .border(1.dp, colors.surfaceGlassBorder, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .unravelAccessibleClick(
+                contentDescription = label,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp
+                fontWeight = FontWeight.SemiBold
             ),
             maxLines = 1
         )

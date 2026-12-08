@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,7 +158,12 @@ fun LiveCodeTraceSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded }
+                    .unravelAccessibleClick(
+                        contentDescription = if (isExpanded) "Collapse live code trace" else "Expand live code trace",
+                        role = Role.Button,
+                        stateDescription = if (isExpanded) "Expanded" else "Collapsed",
+                        onClick = { isExpanded = !isExpanded }
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -184,7 +188,7 @@ fun LiveCodeTraceSheet(
                 if (!isExpanded && peekAnnotated != null) {
                     Text(
                         text = peekAnnotated,
-                        style = typography.codeXRayBody.copy(color = colors.textPrimary, fontSize = 11.sp),
+                        style = typography.codeXRayBody.copy(color = colors.textPrimary, fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -377,16 +381,20 @@ private fun LanguageTogglePill(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) colors.electricVioletBright else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .unravelAccessibleClick(
+                contentDescription = if (label == "PLAIN") "Step recipe plain logic mode" else "Kotlin code mode",
+                role = Role.Tab,
+                stateDescription = if (selected) "Selected" else "Not selected",
+                onClick = onClick
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = if (selected) colors.textPrimary else colors.textTelemetry,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 9.sp
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         )
     }

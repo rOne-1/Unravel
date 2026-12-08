@@ -5,11 +5,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,10 +47,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.unravel.core.canvasrenderer.accessibility.CanvasAccessibilityAction
 import com.unravel.core.canvasrenderer.array.ArrayPointerCanvas
 import com.unravel.core.canvasrenderer.graph.SpatialGridGraphCanvas
 import com.unravel.core.canvasrenderer.linked.LinkedNodeCanvas
 import com.unravel.core.canvasrenderer.tree.HierarchyTreeCanvas
+import com.unravel.core.designsystem.accessibility.AccessibilityQuickSettingsSheet
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
+import com.unravel.core.designsystem.accessibility.LocalHapticsEnabled
 import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmId
@@ -64,13 +71,16 @@ import com.unravel.feature.sandbox.ui.BuildModeWorkbenchDock
 import com.unravel.feature.sandbox.ui.LiveCodeTraceSheet
 import com.unravel.feature.sandbox.ui.MissionAndVariantStrip
 import com.unravel.feature.sandbox.ui.ModePurposeBanner
+import com.unravel.feature.sandbox.ui.PredictChoiceBuilder
 import com.unravel.feature.sandbox.ui.PredictDecisionDock
 import com.unravel.feature.sandbox.ui.StepReasoningCard
 import com.unravel.feature.sandbox.ui.TimelineScrubberDock
 import com.unravel.feature.sandbox.ui.TopicGuideSheet
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 /**
  * Top-level Sandbox Screen hosting the 6-Zone Non-Occluding Vertical Flex (Portrait)
@@ -139,6 +149,11 @@ fun SandboxContent(
         SandboxMode.CHALLENGE_BE_THE_ALGO -> colors.coralFlame.copy(alpha = 0.16f)
     }
 
+    CompositionLocalProvider(
+        LocalCalmMotion provides state.calmMotionEnabled,
+        LocalColorBlindSymbols provides state.colorBlindSymbolsEnabled,
+        LocalHapticsEnabled provides state.hapticsEnabled
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -287,6 +302,34 @@ fun SandboxContent(
                 onOpenCodeDrawer = { onIntent(SandboxIntent.OpenCodeBridgeFromGuide) }
             )
         }
+
+        // WP-97: Shared [Aa] Display, Language & Accessibility Quick-Settings Sheet
+        if (state.isAccessibilitySheetVisible) {
+            AccessibilityQuickSettingsSheet(
+                isEverydayLens = state.experienceLens == ExperienceLens.EVERYDAY,
+                calmMotionEnabled = state.calmMotionEnabled,
+                colorBlindSymbolsEnabled = state.colorBlindSymbolsEnabled,
+                hapticsEnabled = state.hapticsEnabled,
+                onSelectEverydayLens = { everyday ->
+                    onIntent(
+                        SandboxIntent.SetExperienceLens(
+                            if (everyday) ExperienceLens.EVERYDAY else ExperienceLens.TECHNICAL_CODE
+                        )
+                    )
+                },
+                onToggleCalmMotion = { enabled ->
+                    onIntent(SandboxIntent.SetCalmMotionEnabled(enabled))
+                },
+                onToggleColorBlindSymbols = { enabled ->
+                    onIntent(SandboxIntent.SetColorBlindSymbolsEnabled(enabled))
+                },
+                onToggleHaptics = { enabled ->
+                    onIntent(SandboxIntent.SetHapticsEnabled(enabled))
+                },
+                onDismiss = { onIntent(SandboxIntent.ToggleAccessibilitySheet(false)) }
+            )
+        }
+    }
     }
 }
 
@@ -319,6 +362,7 @@ private fun AmbientGlassBackdrop(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SandboxZone1TopBar(
     state: SandboxUiState,
@@ -329,42 +373,43 @@ private fun SandboxZone1TopBar(
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
 
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (onNavigateBack != null) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .unravelAccessibleClick(
+                            contentDescription = "Navigate back to Learning Path",
+                            role = Role.Button,
+                            onClick = onNavigateBack
+                        )
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(colors.surfaceGlass)
-                        .border(1.dp, colors.surfaceGlassBorder, CircleShape)
-                        .clickable { onNavigateBack() },
+                        .border(1.dp, colors.surfaceGlassBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "←", color = colors.textPrimary, fontSize = 15.sp)
+                    Text(text = "←", color = colors.textPrimary, fontSize = 16.sp)
                 }
             }
 
-            Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(
-                    text = state.algorithmId.title,
-                    style = typography.titleMedium.copy(
-                        color = colors.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = state.algorithmId.title,
+                style = typography.titleMedium.copy(
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             // WP-95: Always-Available Labeled [? Guide] Pill (>= 48.dp x 48.dp touch target)
             Box(
@@ -382,6 +427,29 @@ private fun SandboxZone1TopBar(
             ) {
                 Text(
                     text = "? Guide",
+                    style = typography.pillLabelAccessible.copy(
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            // WP-97: Shared [Aa] Display, Language & Accessibility Quick-Settings Button (>= 48.dp)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceGlass)
+                    .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                    .unravelAccessibleClick(
+                        contentDescription = "Display, language, and accessibility settings",
+                        role = Role.Button,
+                        onClick = { onIntent(SandboxIntent.ToggleAccessibilitySheet(true)) }
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Aa",
                     style = typography.pillLabelAccessible.copy(
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -429,6 +497,67 @@ internal fun shouldSuppressPredictCallouts(state: SandboxUiState): Boolean =
 internal fun shouldShowCodeTraceSheet(state: SandboxUiState): Boolean =
     state.experienceLens == ExperienceLens.TECHNICAL_CODE || state.isCodeBridgeRevealed
 
+/**
+ * WP-97 / JC-62: Builds TalkBack & Switch-Access [CanvasAccessibilityAction]s for the active
+ * Sandbox mode & structure so 100% of Try and Decide interactions work without touch coordinates.
+ */
+internal fun buildSandboxCanvasCustomActions(
+    state: SandboxUiState,
+    onIntent: (SandboxIntent) -> Unit
+): ImmutableList<CanvasAccessibilityAction> {
+    val frame = state.currentFrame ?: return persistentListOf()
+    return when (state.sandboxMode) {
+        SandboxMode.CHALLENGE_BE_THE_ALGO -> {
+            PredictChoiceBuilder.buildChoices(state.algorithmId, frame).map { choice ->
+                CanvasAccessibilityAction(label = "Decide: ${choice.label}") {
+                    onIntent(SandboxIntent.SubmitChallengeAction(choice.action))
+                }
+            }.toImmutableList()
+        }
+        SandboxMode.DIRECT_EDIT -> {
+            when (val structure = frame.structureState) {
+                is VisualStructureState.ArrayState -> buildList {
+                    if (structure.items.size >= 2) {
+                        add(CanvasAccessibilityAction("Swap first two items") {
+                            onIntent(SandboxIntent.DirectEditSwap(0, 1))
+                        })
+                    }
+                    add(CanvasAccessibilityAction("Add an item to the row") {
+                        onIntent(SandboxIntent.DirectEditAddArrayElement)
+                    })
+                    add(CanvasAccessibilityAction("Remove an item from the row") {
+                        onIntent(SandboxIntent.DirectEditRemoveArrayElement)
+                    })
+                }.toImmutableList()
+                is VisualStructureState.LinkedNodeState -> buildList {
+                    add(CanvasAccessibilityAction("Add item to chain") {
+                        onIntent(SandboxIntent.DirectEditPushLinkedNode(42))
+                    })
+                    add(CanvasAccessibilityAction("Remove item from chain") {
+                        onIntent(SandboxIntent.DirectEditPopLinkedNode)
+                    })
+                }.toImmutableList()
+                is VisualStructureState.HierarchyTreeState -> buildList {
+                    add(CanvasAccessibilityAction("Add number 45 to tree") {
+                        onIntent(SandboxIntent.DirectEditInsertTreeNode(45))
+                    })
+                    structure.nodes.lastOrNull()?.let { last ->
+                        add(CanvasAccessibilityAction("Remove number ${last.value} from tree") {
+                            onIntent(SandboxIntent.DirectEditDeleteTreeNode(last.id.toString()))
+                        })
+                    }
+                }.toImmutableList()
+                is VisualStructureState.SpatialGridGraphState -> buildList {
+                    add(CanvasAccessibilityAction("Toggle obstacle at center square") {
+                        onIntent(SandboxIntent.DirectEditGridCell(1, 1))
+                    })
+                }.toImmutableList()
+            }
+        }
+        SandboxMode.PLAYBACK -> persistentListOf()
+    }
+}
+
 internal fun resolveGridCellPredictVertexId(
     state: VisualStructureState.SpatialGridGraphState,
     row: Int,
@@ -455,6 +584,9 @@ private fun SandboxZone3CanvasViewport(
         currentFrame?.narrative?.canvasCallouts ?: persistentListOf()
     }
     val safePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    val canvasActions = remember(state.sandboxMode, state.algorithmId, currentFrame) {
+        buildSandboxCanvasCustomActions(state, onIntent)
+    }
 
     Box(modifier = modifier) {
         when (val structure = currentFrame?.structureState) {
@@ -463,6 +595,8 @@ private fun SandboxZone3CanvasViewport(
                     arrayState = structure,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = safePadding,
+                    customActions = canvasActions,
+                    accessibilityLens = state.experienceLens,
                     onValueChange = { index, newValue ->
                         if (state.sandboxMode == SandboxMode.DIRECT_EDIT) {
                             onIntent(SandboxIntent.DirectEditArrayValue(index, newValue))
@@ -508,6 +642,8 @@ private fun SandboxZone3CanvasViewport(
                     state = structure,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = safePadding,
+                    customActions = canvasActions,
+                    accessibilityLens = state.experienceLens,
                     onNodeTap = { nodeId ->
                         when (state.sandboxMode) {
                             SandboxMode.DIRECT_EDIT -> {
@@ -550,6 +686,8 @@ private fun SandboxZone3CanvasViewport(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = safePadding,
                     showGhostInsertionSlots = showGhosts,
+                    customActions = canvasActions,
+                    accessibilityLens = state.experienceLens,
                     onNodeTap = { nodeId ->
                         when (state.sandboxMode) {
                             SandboxMode.DIRECT_EDIT -> {
@@ -590,6 +728,8 @@ private fun SandboxZone3CanvasViewport(
                     state = structure,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = safePadding,
+                    customActions = canvasActions,
+                    accessibilityLens = state.experienceLens,
                     onCellTap = { row, col ->
                         when (state.sandboxMode) {
                             SandboxMode.DIRECT_EDIT -> onIntent(SandboxIntent.DirectEditGridCell(row, col))

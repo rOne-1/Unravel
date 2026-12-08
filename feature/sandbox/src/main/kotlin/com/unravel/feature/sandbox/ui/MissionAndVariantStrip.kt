@@ -2,7 +2,6 @@ package com.unravel.feature.sandbox.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.unravel.core.canvasrenderer.stack.CallStackBreadcrumbStrip
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxMode
@@ -88,10 +88,9 @@ fun MissionAndVariantStrip(
             ) {
                 Text(
                     text = MissionBannerFormatter.formatGoalReadout(state),
-                    style = typography.hudMicroLabel.copy(
+                    style = typography.captionAccessible.copy(
                         color = goalTextColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
+                        fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -111,15 +110,20 @@ fun MissionAndVariantStrip(
                                 if (isSelected) colors.electricVioletBright else colors.surfaceGlassBorder,
                                 pillShape
                             )
-                            .clickable { onSelectVariant(variant.variantId) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .unravelAccessibleClick(
+                                contentDescription = "${variant.label} variant",
+                                role = Role.Tab,
+                                stateDescription = if (isSelected) "Selected" else "Not selected",
+                                onClick = { onSelectVariant(variant.variantId) }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = variant.label,
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = if (isSelected) colors.textPrimary else colors.textTelemetry,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.sp
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             maxLines = 1
                         )
