@@ -124,4 +124,38 @@ class SessionRepositoryTest {
         // Strictly under 50ms NFR-03 (and sub-millisecond warm cache)
         assertTrue("Warm read latency $elapsedNanos ns exceeded 50ms", elapsedNanos < 50_000_000L)
     }
+
+    @Test
+    fun v3AccessibilityAndLensPreferencesPersistAndSurviveClearSession() = runTest {
+        // Verify V3 defaults on fresh repository
+        val initial = repository.getActiveSession()
+        assertEquals("EVERYDAY", initial.experienceLens)
+        assertEquals(false, initial.calmMotionEnabled)
+        assertEquals(true, initial.colorBlindSymbolsEnabled)
+        assertEquals(true, initial.hapticsEnabled)
+
+        // Toggle all 4 V3 preferences
+        repository.setExperienceLens("TECHNICAL_CODE")
+        repository.setCalmMotionEnabled(true)
+        repository.setColorBlindSymbolsEnabled(false)
+        repository.setHapticsEnabled(false)
+
+        val updated = repository.getActiveSession()
+        assertEquals("TECHNICAL_CODE", updated.experienceLens)
+        assertEquals(true, updated.calmMotionEnabled)
+        assertEquals(false, updated.colorBlindSymbolsEnabled)
+        assertEquals(false, updated.hapticsEnabled)
+
+        // Clearing active session must preserve user's lens & accessibility preferences
+        repository.saveActiveSession(updated.copy(algorithmId = "binary_search", stepIndex = 3))
+        repository.clearSession()
+
+        val afterClear = repository.getActiveSession()
+        assertEquals("", afterClear.algorithmId)
+        assertEquals(0, afterClear.stepIndex)
+        assertEquals("TECHNICAL_CODE", afterClear.experienceLens)
+        assertEquals(true, afterClear.calmMotionEnabled)
+        assertEquals(false, afterClear.colorBlindSymbolsEnabled)
+        assertEquals(false, afterClear.hapticsEnabled)
+    }
 }
