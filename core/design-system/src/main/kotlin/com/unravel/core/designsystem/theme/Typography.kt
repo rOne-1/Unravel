@@ -66,6 +66,35 @@ val LabelMedium = TextStyle(
     fontSize = 12.sp
 )
 
+// WP-92: V3 Accessible Typography Floors (>= 12.sp interactive pills/captions, 14.sp Story Card body)
+val PillLabelAccessible = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 12.sp,
+    lineHeight = 16.sp
+)
+
+val CaptionAccessible = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.Medium,
+    fontSize = 12.sp,
+    lineHeight = 16.sp
+)
+
+val StoryCardBody = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.Normal,
+    fontSize = 14.sp,
+    lineHeight = 21.sp
+)
+
+val StoryCardHeadline = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 15.sp,
+    lineHeight = 21.sp
+)
+
 @Immutable
 data class UnravelTypography(
     val telemetryHero: TextStyle = TelemetryHero,
@@ -75,7 +104,11 @@ data class UnravelTypography(
     val displayHeader: TextStyle = DisplayHeader,
     val titleMedium: TextStyle = TitleMedium,
     val bodyMedium: TextStyle = BodyMedium,
-    val labelMedium: TextStyle = LabelMedium
+    val labelMedium: TextStyle = LabelMedium,
+    val pillLabelAccessible: TextStyle = PillLabelAccessible,
+    val captionAccessible: TextStyle = CaptionAccessible,
+    val storyCardBody: TextStyle = StoryCardBody,
+    val storyCardHeadline: TextStyle = StoryCardHeadline
 )
 
 val LocalUnravelTypography = staticCompositionLocalOf { UnravelTypography() }

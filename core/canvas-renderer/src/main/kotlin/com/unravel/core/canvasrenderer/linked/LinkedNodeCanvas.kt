@@ -28,10 +28,19 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.accessibility.CanvasAccessibilityAction
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawCheckmarkGlyph
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawSwapGlyph
+import com.unravel.core.canvasrenderer.accessibility.buildCanvasAccessibilitySummary
+import com.unravel.core.canvasrenderer.accessibility.canvasAccessibilitySemantics
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
+import com.unravel.core.designsystem.accessibility.CalmMotion
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.CalloutAnchor
 import com.unravel.core.engine.model.CanvasCallout
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.LinkedNode
 import com.unravel.core.engine.model.VisualStructureState.LinkedNodeState
 import kotlinx.collections.immutable.ImmutableList
@@ -55,13 +64,22 @@ fun LinkedNodeCanvas(
     modifier: Modifier = Modifier,
     onNodeTap: ((String) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    callouts: ImmutableList<CanvasCallout> = persistentListOf()
+    callouts: ImmutableList<CanvasCallout> = persistentListOf(),
+    customActions: ImmutableList<CanvasAccessibilityAction> = persistentListOf(),
+    accessibilityLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val textMeasurer = rememberTextMeasurer()
+    val colorBlindSymbols = LocalColorBlindSymbols.current
+    val calmMotionPref = LocalCalmMotion.current
+    val systemAnimScale = CalmMotion.rememberSystemAnimatorDurationScale()
+    val ringDurationMs = CalmMotion.resolveDurationMs(600, calmMotionPref, systemAnimScale)
+    val accessibilitySummary = remember(state, accessibilityLens) {
+        buildCanvasAccessibilitySummary(state, accessibilityLens)
+    }
 
     val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
     val padRightPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
@@ -71,6 +89,7 @@ fun LinkedNodeCanvas(
     // Pre-allocated reusable paths & effects to guarantee ZERO heap allocations in onDraw
     val cachedSplinePath = remember { Path() }
     val cachedArrowPath = remember { Path() }
+    val cachedSymbolPath = remember { Path() }
     val dashedSeveredEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
     val badgeCornerRadiusObj = remember(density) {
         val r = with(density) { 4.dp.toPx() }
@@ -86,9 +105,13 @@ fun LinkedNodeCanvas(
     }
 
     val ringPulse = remember { Animatable(0f) }
-    LaunchedEffect(state.isCycleDetected) {
+    LaunchedEffect(state.isCycleDetected, ringDurationMs) {
         if (state.isCycleDetected) {
-            ringPulse.animateTo(targetValue = 1f, animationSpec = tween(durationMillis = 600))
+            if (ringDurationMs <= 0) {
+                ringPulse.snapTo(1f)
+            } else {
+                ringPulse.animateTo(targetValue = 1f, animationSpec = tween(durationMillis = ringDurationMs))
+            }
         } else {
             ringPulse.snapTo(0f)
         }
@@ -97,6 +120,10 @@ fun LinkedNodeCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .canvasAccessibilitySemantics(
+                summary = accessibilitySummary,
+                customActions = customActions
+            )
             .pointerInput(state, padLeftPx, padTopPx, padRightPx, padBottomPx, onNodeTap) {
                 detectTapGestures { tapOffset ->
                     val layout = LinkedNodeLayoutCalculator.calculateLayout(
@@ -132,8 +159,8 @@ fun LinkedNodeCanvas(
                 style = Stroke(width = 2.dp.toPx())
             )
 
-            val slowNodeId = state.pointers["slow"]
-            val fastNodeId = state.pointers["fast"]
+            val slowNodeId = state.pointers["slow"] ?: state.pointers["1-Step"]
+            val fastNodeId = state.pointers["fast"] ?: state.pointers["2-Step"]
 
             if (slowNodeId != null && nodePositions.containsKey(slowNodeId)) {
                 drawCircle(
@@ -204,10 +231,12 @@ fun LinkedNodeCanvas(
             val pos = nodePositions[nodeId] ?: continue
 
             val isLocked = state.lockedNodeIds.contains(nodeId)
-            val isCycleEntry = state.isCycleDetected && state.pointers["cycleEntry"] == nodeId
-            val isSlowPointer = state.pointers["slow"] == nodeId
-            val isFastPointer = state.pointers["fast"] == nodeId
-            val isTopOrHead = state.pointers["top"] == nodeId || state.pointers["head"] == nodeId
+            val isCycleEntry = state.isCycleDetected &&
+                (state.pointers["cycleEntry"] == nodeId || state.pointers["Loop Start"] == nodeId)
+            val isSlowPointer = state.pointers["slow"] == nodeId || state.pointers["1-Step"] == nodeId
+            val isFastPointer = state.pointers["fast"] == nodeId || state.pointers["2-Step"] == nodeId
+            val isTopOrHead = state.pointers["top"] == nodeId || state.pointers["head"] == nodeId ||
+                state.pointers["Top"] == nodeId || state.pointers["Front"] == nodeId
 
             val fillColor = when {
                 isCycleEntry -> colors.coralFlame
@@ -225,6 +254,42 @@ fun LinkedNodeCanvas(
                 center = pos,
                 style = Stroke(width = 1.5.dp.toPx())
             )
+
+            // WP-93 / JC-63: Color-blind non-color geometric markers inside node bounds
+            if (colorBlindSymbols) {
+                val markerR = (nodeRadius * 0.24f).coerceIn(3.dp.toPx(), 5.5.dp.toPx())
+                if (isCycleEntry) {
+                    drawCircle(
+                        color = colors.textPrimary.copy(alpha = 0.85f),
+                        radius = nodeRadius - 2.5.dp.toPx(),
+                        center = pos,
+                        style = Stroke(width = 1.4.dp.toPx(), pathEffect = dashedSeveredEffect)
+                    )
+                    drawSwapGlyph(
+                        centerX = pos.x,
+                        centerY = pos.y - nodeRadius * 0.52f,
+                        radius = markerR,
+                        color = colors.canvasVoid,
+                        strokeWidthPx = 1.5.dp.toPx(),
+                        cachedPath = cachedSymbolPath
+                    )
+                } else if (isLocked) {
+                    drawCircle(
+                        color = colors.canvasVoid.copy(alpha = 0.55f),
+                        radius = (nodeRadius - 3.dp.toPx()).coerceAtLeast(1f),
+                        center = pos,
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                    drawCheckmarkGlyph(
+                        centerX = pos.x,
+                        centerY = pos.y - nodeRadius * 0.52f,
+                        radius = markerR,
+                        color = colors.canvasVoid,
+                        strokeWidthPx = 1.6.dp.toPx(),
+                        cachedPath = cachedSymbolPath
+                    )
+                }
+            }
 
             val textLayoutResult = textMeasurer.measure(node.value.toString(), nodeTextStyle)
             drawText(

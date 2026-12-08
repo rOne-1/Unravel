@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,12 +29,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.accessibility.CanvasAccessibilityAction
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawCheckmarkGlyph
+import com.unravel.core.canvasrenderer.accessibility.buildCanvasAccessibilitySummary
+import com.unravel.core.canvasrenderer.accessibility.canvasAccessibilitySemantics
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.layout.GraphLayoutEngine
 import com.unravel.core.engine.model.CalloutAnchor
 import com.unravel.core.engine.model.CanvasCallout
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SpatialMode
 import com.unravel.core.engine.model.VisualStructureState.SpatialGridGraphState
 import kotlinx.collections.immutable.ImmutableList
@@ -126,13 +133,19 @@ fun SpatialGridGraphCanvas(
     onVertexTap: ((vertexId: String) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onCellDragPaint: ((row: Int, col: Int) -> Unit)? = null,
-    callouts: ImmutableList<CanvasCallout> = persistentListOf()
+    callouts: ImmutableList<CanvasCallout> = persistentListOf(),
+    customActions: ImmutableList<CanvasAccessibilityAction> = persistentListOf(),
+    accessibilityLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val textMeasurer = rememberTextMeasurer()
+    val colorBlindSymbols = LocalColorBlindSymbols.current
+    val accessibilitySummary = remember(state, accessibilityLens) {
+        buildCanvasAccessibilitySummary(state, accessibilityLens)
+    }
 
     val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
     val padRightPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
@@ -141,6 +154,8 @@ fun SpatialGridGraphCanvas(
 
     // Pre-allocated reusable paths to guarantee ZERO heap allocations in onDraw
     val cachedHatchPath = remember { Path() }
+    val cachedSymbolPath = remember { Path() }
+    val cachedTargetDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f) }
     val cellCornerRadiusObj = remember(density) {
         val r = with(density) { 6.dp.toPx() }
         CornerRadius(r, r)
@@ -218,6 +233,10 @@ fun SpatialGridGraphCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .canvasAccessibilitySemantics(
+                summary = accessibilitySummary,
+                customActions = customActions
+            )
             .then(dragPaintModifier)
             .pointerInput(state.vertices, state.mode, padLeftPx, padTopPx, padRightPx, padBottomPx, onCellTap, onVertexTap) {
                 detectTapGestures { tapOffset ->
@@ -334,6 +353,21 @@ fun SpatialGridGraphCanvas(
                     style = Stroke(width = if (isPath) 2.dp.toPx() else 1.dp.toPx())
                 )
 
+                // WP-93 / JC-63: Color-blind geometric checkmark in top-right interior of shortest-path cells
+                if (colorBlindSymbols && isPath && !isStart && !isTarget) {
+                    val markR = min(cellW, cellH) * 0.14f
+                    if (markR >= 2.5.dp.toPx()) {
+                        drawCheckmarkGlyph(
+                            centerX = cellLeft + cellW - markR * 1.45f,
+                            centerY = cellTop + markR * 1.45f,
+                            radius = markR,
+                            color = colors.canvasVoid,
+                            strokeWidthPx = 1.6.dp.toPx(),
+                            cachedPath = cachedSymbolPath
+                        )
+                    }
+                }
+
                 // Explicit S / G Badges, Weighted Tag, or A* g+h=f / Dijkstra g Readout
                 when {
                     isStart -> {
@@ -347,12 +381,15 @@ fun SpatialGridGraphCanvas(
                         )
                     }
                     isTarget -> {
-                        // Subtle target reticle + G badge
+                        // Subtle target reticle + G badge (dashed when colorBlindSymbols enabled)
                         drawCircle(
-                            color = colors.textPrimary.copy(alpha = 0.35f),
+                            color = colors.textPrimary.copy(alpha = if (colorBlindSymbols) 0.7f else 0.35f),
                             radius = min(cellW, cellH) * 0.36f,
                             center = Offset(cellLeft + cellW / 2f, cellTop + cellH / 2f),
-                            style = Stroke(width = 1.dp.toPx())
+                            style = Stroke(
+                                width = if (colorBlindSymbols) 1.4.dp.toPx() else 1.dp.toPx(),
+                                pathEffect = if (colorBlindSymbols) cachedTargetDash else null
+                            )
                         )
                         val gMeasure = textMeasurer.measure("G", badgeStrongStyle)
                         drawText(
