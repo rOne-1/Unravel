@@ -29,6 +29,7 @@ import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.sandbox.model.BuildGridTool
 import com.unravel.feature.sandbox.model.SandboxIntent
@@ -68,6 +69,38 @@ object BuildPresetLabeler {
             InputPreset.DUPLICATES -> "Swamp · Weight 3x"
         }
     }
+
+    fun labelFor(category: SandboxCategory, preset: InputPreset, lens: ExperienceLens): String =
+        if (lens == ExperienceLens.TECHNICAL_CODE) {
+            labelFor(category, preset)
+        } else {
+            when (category) {
+                SandboxCategory.ARRAY_POINTER -> when (preset) {
+                    InputPreset.RANDOM -> "Mixed"
+                    InputPreset.NEARLY_SORTED -> "Almost Ordered"
+                    InputPreset.REVERSED -> "Backwards · Hardest"
+                    InputPreset.DUPLICATES -> "Repeated Numbers"
+                }
+                SandboxCategory.HIERARCHICAL_TREE -> when (preset) {
+                    InputPreset.RANDOM -> "Balanced"
+                    InputPreset.NEARLY_SORTED -> "In Order · Tall Line"
+                    InputPreset.REVERSED -> "Zig-Zag · Double Tilt"
+                    InputPreset.DUPLICATES -> "Standard Set"
+                }
+                SandboxCategory.LINKED_STACK_QUEUE -> when (preset) {
+                    InputPreset.RANDOM -> "Standard Chain"
+                    InputPreset.NEARLY_SORTED -> "Early Loop"
+                    InputPreset.REVERSED -> "No Loop · Open End"
+                    InputPreset.DUPLICATES -> "Late Loop"
+                }
+                SandboxCategory.SPATIAL_GRID_GRAPH -> when (preset) {
+                    InputPreset.RANDOM -> "Wall Barrier"
+                    InputPreset.NEARLY_SORTED -> "Open Field"
+                    InputPreset.REVERSED -> "U-Wall Trap"
+                    InputPreset.DUPLICATES -> "Mud · 3x Cost"
+                }
+            }
+        }
 }
 
 /**
@@ -118,7 +151,7 @@ fun BuildModeWorkbenchDock(
                 InputPreset.entries.forEach { preset ->
                     val isSelected = preset == state.activePreset
                     WorkbenchChip(
-                        label = BuildPresetLabeler.labelFor(state.category, preset),
+                        label = BuildPresetLabeler.labelFor(state.category, preset, state.experienceLens),
                         selected = isSelected,
                         onClick = { onIntent(SandboxIntent.ResetDataset(preset)) }
                     )

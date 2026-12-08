@@ -40,10 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelSyntaxHighlighter
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmCodeSpec
@@ -102,7 +104,8 @@ fun LiveCodeTraceSheet(
     onLanguageModeChange: (CodeLanguageMode) -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    onHideCode: (() -> Unit)? = null
 ) {
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
     val colors = UnravelTheme.colors
@@ -209,6 +212,26 @@ fun LiveCodeTraceSheet(
                         selected = languageMode == CodeLanguageMode.KOTLIN,
                         onClick = { onLanguageModeChange(CodeLanguageMode.KOTLIN) }
                     )
+                }
+
+                if (onHideCode != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.structuralSlateMuted)
+                            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
+                            .unravelAccessibleClick(
+                                contentDescription = "Hide code drawer and return to visual focus",
+                                role = Role.Button,
+                                onClick = onHideCode
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Hide",
+                            style = typography.pillLabelAccessible.copy(color = colors.textTelemetry)
+                        )
+                    }
                 }
 
                 val chevronRotation by animateFloatAsState(

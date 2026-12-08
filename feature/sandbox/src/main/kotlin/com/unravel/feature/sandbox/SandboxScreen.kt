@@ -53,6 +53,7 @@ import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.ExpectedAction
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.StepNarrative
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxIntent
@@ -119,9 +120,9 @@ fun SandboxContent(
     val hazeState = remember { HazeState() }
     val hapticFeedback = LocalHapticFeedback.current
 
-    // Tactile error pulse on invalid PREDICT gesture
-    LaunchedEffect(state.rejectionPulse) {
-        if (state.rejectionPulse) {
+    // Tactile error pulse on invalid PREDICT gesture (honors hapticsEnabled preference)
+    LaunchedEffect(state.rejectionPulse, state.hapticsEnabled) {
+        if (state.rejectionPulse && state.hapticsEnabled) {
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -204,6 +205,7 @@ fun SandboxContent(
                         if (state.sandboxMode !in state.dismissedModeBanners) {
                             ModePurposeBanner(
                                 mode = state.sandboxMode,
+                                lens = state.experienceLens,
                                 onDismiss = { onIntent(SandboxIntent.DismissModeBanner(state.sandboxMode)) }
                             )
                         }
@@ -253,6 +255,7 @@ fun SandboxContent(
                     if (state.sandboxMode !in state.dismissedModeBanners) {
                         ModePurposeBanner(
                             mode = state.sandboxMode,
+                            lens = state.experienceLens,
                             onDismiss = { onIntent(SandboxIntent.DismissModeBanner(state.sandboxMode)) },
                             modifier = Modifier.padding(horizontal = 12.dp)
                         )
@@ -387,7 +390,7 @@ private fun SandboxZone1TopBar(
             }
         }
 
-        // Mode Selector Segmented Pill (LEARN | BUILD | PREDICT)
+        // Mode Selector Segmented Pill (Watch | Try | Decide in EVERYDAY; LEARN | BUILD | PREDICT in TECHNICAL)
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
@@ -397,17 +400,20 @@ private fun SandboxZone1TopBar(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             ModePill(
-                label = SandboxMode.PLAYBACK.displayLabel,
+                label = SandboxMode.PLAYBACK.labelForLens(state.experienceLens),
+                contentDescription = "${SandboxMode.PLAYBACK.everydaySubtitle} mode",
                 isSelected = state.sandboxMode == SandboxMode.PLAYBACK,
                 onClick = { onIntent(SandboxIntent.SetMode(SandboxMode.PLAYBACK)) }
             )
             ModePill(
-                label = SandboxMode.DIRECT_EDIT.displayLabel,
+                label = SandboxMode.DIRECT_EDIT.labelForLens(state.experienceLens),
+                contentDescription = "${SandboxMode.DIRECT_EDIT.everydaySubtitle} mode",
                 isSelected = state.sandboxMode == SandboxMode.DIRECT_EDIT,
                 onClick = { onIntent(SandboxIntent.SetMode(SandboxMode.DIRECT_EDIT)) }
             )
             ModePill(
-                label = SandboxMode.CHALLENGE_BE_THE_ALGO.displayLabel,
+                label = SandboxMode.CHALLENGE_BE_THE_ALGO.labelForLens(state.experienceLens),
+                contentDescription = "${SandboxMode.CHALLENGE_BE_THE_ALGO.everydaySubtitle} mode",
                 isSelected = state.sandboxMode == SandboxMode.CHALLENGE_BE_THE_ALGO,
                 onClick = { onIntent(SandboxIntent.SetMode(SandboxMode.CHALLENGE_BE_THE_ALGO)) }
             )
@@ -419,6 +425,9 @@ internal fun shouldSuppressPredictCallouts(state: SandboxUiState): Boolean =
     state.sandboxMode == SandboxMode.CHALLENGE_BE_THE_ALGO &&
         state.currentFrame?.expectedUserAction != null &&
         !state.isHintRevealed
+
+internal fun shouldShowCodeTraceSheet(state: SandboxUiState): Boolean =
+    state.experienceLens == ExperienceLens.TECHNICAL_CODE || state.isCodeBridgeRevealed
 
 internal fun resolveGridCellPredictVertexId(
     state: VisualStructureState.SpatialGridGraphState,
@@ -644,7 +653,7 @@ private fun SandboxControlZones(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Zone 4: Live Step Reasoning Card ("The Why HUD")
+        // Zone 4: Live Step Reasoning Card ("The Why HUD" — Polite LiveRegion throttled at >= 2.0x play)
         StepReasoningCard(
             narrative = narrative,
             isExpanded = state.isReasoningExpanded,
@@ -652,20 +661,36 @@ private fun SandboxControlZones(
             hasExpectedAction = currentFrame?.expectedUserAction != null,
             diagnosticError = state.lastDiagnosticError,
             onToggleExpanded = { onIntent(SandboxIntent.ToggleReasoningExpanded) },
-            hazeState = hazeState
+            hazeState = hazeState,
+            experienceLens = state.experienceLens,
+            stepIndex = state.currentFrameIndex,
+            totalFrames = state.totalFrames,
+            announceLiveRegion = !(state.isPlaying && state.playbackSpeed >= 2.0f)
         )
 
-        // Zone 5: Live Code Trace Sheet (PLAIN | KOTLIN + 1-line peek + opaque syntax)
-        LiveCodeTraceSheet(
-            codeSpec = state.codeSpec,
-            languageMode = state.codeLanguageMode,
-            plainLineIndex = codeSync?.plainLineIndex ?: 1,
-            kotlinLineIndex = codeSync?.kotlinLineIndex ?: 1,
-            variableWatches = codeSync?.variableWatches ?: persistentListOf(),
-            onLanguageModeChange = { mode -> onIntent(SandboxIntent.SetCodeLanguageMode(mode)) },
-            initiallyExpanded = codeInitiallyExpanded,
-            hazeState = hazeState
-        )
+        // Zone 5: Theory-First Progressive Code Disclosure in EVERYDAY lens; docked LiveCodeTraceSheet in TECHNICAL_CODE
+        if (shouldShowCodeTraceSheet(state)) {
+            LiveCodeTraceSheet(
+                codeSpec = state.codeSpec,
+                languageMode = state.codeLanguageMode,
+                plainLineIndex = codeSync?.plainLineIndex ?: 1,
+                kotlinLineIndex = codeSync?.kotlinLineIndex ?: 1,
+                variableWatches = codeSync?.variableWatches ?: persistentListOf(),
+                onLanguageModeChange = { mode -> onIntent(SandboxIntent.SetCodeLanguageMode(mode)) },
+                initiallyExpanded = codeInitiallyExpanded || state.isCodeBridgeRevealed,
+                hazeState = hazeState,
+                onHideCode = if (state.experienceLens == ExperienceLens.EVERYDAY) {
+                    { onIntent(SandboxIntent.SetCodeBridgeRevealed(false)) }
+                } else {
+                    null
+                }
+            )
+        } else {
+            ProgressiveCodeBridgeBar(
+                onRevealCode = { onIntent(SandboxIntent.SetCodeBridgeRevealed(true)) },
+                onOpenGlossary = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.CS_BRIDGE)) }
+            )
+        }
 
         // Zone 6: Mode-Driven Action Dock (LEARN scrubber / BUILD workbench / PREDICT decision pills)
         when (state.sandboxMode) {
@@ -702,8 +727,68 @@ private fun SandboxControlZones(
 }
 
 @Composable
+private fun ProgressiveCodeBridgeBar(
+    onRevealCode: () -> Unit,
+    onOpenGlossary: () -> Unit
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceGlass)
+            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .unravelAccessibleClick(
+                    contentDescription = "Next Step: Reveal CS terms and step-by-step code drawer",
+                    role = Role.Button,
+                    onClick = onRevealCode
+                )
+                .padding(vertical = 8.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = "Next Step: CS Terms & Code ▸",
+                style = typography.pillLabelAccessible.copy(
+                    color = colors.electricVioletBright,
+                    fontWeight = FontWeight.Bold
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.structuralSlateMuted)
+                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
+                .unravelAccessibleClick(
+                    contentDescription = "Open Concept-to-CS vocabulary bridge glossary",
+                    role = Role.Button,
+                    onClick = onOpenGlossary
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Bridge",
+                style = typography.pillLabelAccessible.copy(color = colors.textTelemetry)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ModePill(
     label: String,
+    contentDescription: String,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
@@ -714,17 +799,22 @@ private fun ModePill(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(if (isSelected) colors.electricVioletBright else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .unravelAccessibleClick(
+                contentDescription = contentDescription,
+                role = Role.Tab,
+                stateDescription = if (isSelected) "Selected" else "Not selected",
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = if (isSelected) colors.textPrimary else colors.textTelemetry,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 10.sp
-            )
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            ),
+            maxLines = 1
         )
     }
 }

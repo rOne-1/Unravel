@@ -21,6 +21,7 @@ import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmGenerator
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.TreeNode
 import com.unravel.core.engine.model.VisualStructureState
 import kotlinx.collections.immutable.ImmutableList
@@ -45,13 +46,14 @@ object AlgorithmCatalog {
         preset: InputPreset = InputPreset.RANDOM,
         arraySize: Int = 10,
         seed: Long? = 42L,
-        variantId: String? = null
+        variantId: String? = null,
+        lens: ExperienceLens = ExperienceLens.EVERYDAY
     ): ImmutableList<AlgorithmFrame> {
         val effectiveVariant = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).variantOrDefault(variantId).variantId
         val (generator, initialState) = createGeneratorAndState(algorithmId, preset, arraySize, seed)
         @Suppress("UNCHECKED_CAST")
         val typedGenerator = generator as AlgorithmGenerator<VisualStructureState>
-        return typedGenerator.generateFrames(initialState, effectiveVariant)
+        return typedGenerator.generateFrames(initialState, effectiveVariant, lens)
     }
 
     /**
@@ -60,13 +62,14 @@ object AlgorithmCatalog {
     fun generateFramesWithCustomState(
         algorithmId: AlgorithmId,
         initialState: VisualStructureState,
-        variantId: String? = null
+        variantId: String? = null,
+        lens: ExperienceLens = ExperienceLens.EVERYDAY
     ): ImmutableList<AlgorithmFrame> {
         val effectiveVariant = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).variantOrDefault(variantId).variantId
         val generator = createGenerator(algorithmId)
         @Suppress("UNCHECKED_CAST")
         val typedGenerator = generator as AlgorithmGenerator<VisualStructureState>
-        return typedGenerator.generateFrames(initialState, effectiveVariant)
+        return typedGenerator.generateFrames(initialState, effectiveVariant, lens)
     }
 
     fun createGenerator(algorithmId: AlgorithmId): AlgorithmGenerator<*> {

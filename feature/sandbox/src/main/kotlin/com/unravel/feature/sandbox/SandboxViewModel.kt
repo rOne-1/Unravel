@@ -81,12 +81,19 @@ class SandboxViewModel(
         val restoredCodeLang = savedSession?.codeLanguageMode?.let { modeName ->
             runCatching { CodeLanguageMode.valueOf(modeName) }.getOrDefault(CodeLanguageMode.PLAIN_LOGIC)
         } ?: CodeLanguageMode.PLAIN_LOGIC
+        val restoredLens = savedSession?.experienceLens?.let { lensName ->
+            runCatching { ExperienceLens.valueOf(lensName) }.getOrDefault(ExperienceLens.EVERYDAY)
+        } ?: ExperienceLens.EVERYDAY
+        val restoredCalmMotion = savedSession?.calmMotionEnabled ?: false
+        val restoredColorBlind = savedSession?.colorBlindSymbolsEnabled ?: true
+        val restoredHaptics = savedSession?.hapticsEnabled ?: true
 
         val codeSpec = blueprint.variantOrDefault(restoredVariantId).codeSpec
         val initialFrames = AlgorithmCatalog.generateFrames(
             algorithmId = initialAlgorithmId,
             preset = initialPreset,
-            variantId = restoredVariantId
+            variantId = restoredVariantId,
+            lens = restoredLens
         )
 
         val restoredStep = if (canResume && initialFrames.isNotEmpty()) {
@@ -119,7 +126,11 @@ class SandboxViewModel(
             conceptBlueprint = blueprint,
             codeSpec = codeSpec,
             codeLanguageMode = restoredCodeLang,
-            isConceptSheetVisible = false
+            isConceptSheetVisible = false,
+            experienceLens = restoredLens,
+            calmMotionEnabled = restoredCalmMotion,
+            colorBlindSymbolsEnabled = restoredColorBlind,
+            hapticsEnabled = restoredHaptics
         )
 
         _uiState = MutableStateFlow(initialState)
@@ -238,12 +249,7 @@ class SandboxViewModel(
             is SandboxIntent.SetCodeBridgeRevealed -> {
                 _uiState.update { it.copy(isCodeBridgeRevealed = intent.revealed) }
             }
-            is SandboxIntent.SetExperienceLens -> {
-                _uiState.update { it.copy(experienceLens = intent.lens) }
-                viewModelScope.launch(dispatcher) {
-                    sessionRepository?.setExperienceLens(intent.lens.name)
-                }
-            }
+            is SandboxIntent.SetExperienceLens -> setExperienceLens(intent.lens)
             is SandboxIntent.SetCalmMotionEnabled -> {
                 _uiState.update { it.copy(calmMotionEnabled = intent.enabled) }
                 viewModelScope.launch(dispatcher) {
@@ -533,7 +539,8 @@ class SandboxViewModel(
         val newFrames = AlgorithmCatalog.generateFrames(
             algorithmId = state.algorithmId,
             preset = state.activePreset,
-            variantId = resolvedVariant.variantId
+            variantId = resolvedVariant.variantId,
+            lens = state.experienceLens
         )
         _uiState.update {
             it.copy(
@@ -570,6 +577,35 @@ class SandboxViewModel(
         }
     }
 
+    private fun setExperienceLens(lens: ExperienceLens) {
+        val state = _uiState.value
+        val regenerated = AlgorithmCatalog.generateFrames(
+            algorithmId = state.algorithmId,
+            preset = state.activePreset,
+            variantId = state.activeVariantId,
+            lens = lens
+        )
+        val preservedIndex = if (regenerated.isNotEmpty()) {
+            state.currentFrameIndex.coerceIn(0, regenerated.lastIndex)
+        } else {
+            0
+        }
+        _uiState.update {
+            it.copy(
+                experienceLens = lens,
+                frames = regenerated,
+                totalFrames = regenerated.size,
+                currentFrameIndex = preservedIndex,
+                currentFrame = regenerated.getOrNull(preservedIndex),
+                isCodeBridgeRevealed = if (lens == ExperienceLens.EVERYDAY) false else it.isCodeBridgeRevealed
+            )
+        }
+        val repo = sessionRepository ?: return
+        viewModelScope.launch(dispatcher) {
+            runCatching { repo.setExperienceLens(lens.name) }
+        }
+    }
+
     private fun resetDataset(preset: InputPreset?) {
         pausePlayback()
         val state = _uiState.value
@@ -577,7 +613,8 @@ class SandboxViewModel(
         val newFrames = AlgorithmCatalog.generateFrames(
             algorithmId = state.algorithmId,
             preset = targetPreset,
-            variantId = state.activeVariantId
+            variantId = state.activeVariantId,
+            lens = state.experienceLens
         )
         _uiState.update {
             it.copy(
@@ -604,7 +641,8 @@ class SandboxViewModel(
         val newFrames = AlgorithmCatalog.generateFrames(
             algorithmId = algorithmId,
             preset = _uiState.value.activePreset,
-            variantId = defaultVariant.variantId
+            variantId = defaultVariant.variantId,
+            lens = _uiState.value.experienceLens
         )
         _uiState.update {
             it.copy(
@@ -655,7 +693,8 @@ class SandboxViewModel(
         val newFrames = AlgorithmCatalog.generateFramesWithCustomState(
             algorithmId = state.algorithmId,
             initialState = newInitialState,
-            variantId = state.activeVariantId
+            variantId = state.activeVariantId,
+            lens = state.experienceLens
         )
         _uiState.update {
             it.copy(

@@ -16,11 +16,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.StepActionCategory
 import com.unravel.core.engine.model.StepNarrative
 import dev.chrisbanes.haze.HazeInput
@@ -65,7 +71,11 @@ fun StepReasoningCard(
     diagnosticError: String?,
     onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    experienceLens: ExperienceLens = ExperienceLens.EVERYDAY,
+    stepIndex: Int = 0,
+    totalFrames: Int = 0,
+    announceLiveRegion: Boolean = true
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -104,9 +114,24 @@ fun StepReasoningCard(
         else -> narrative.causalReason
     }
 
+    val isEveryday = experienceLens == ExperienceLens.EVERYDAY
+    val badgeText = when {
+        diagnosticError != null -> if (isEveryday) "Try Again" else "DIAGNOSTIC"
+        isPredictMode && hasExpectedAction -> if (isEveryday) "Your Turn" else "PREDICT"
+        isEveryday && totalFrames > 0 -> "Step ${stepIndex + 1} of $totalFrames"
+        else -> StepCategoryBadgeFormatter.labelFor(narrative.category)
+    }
+
+    val liveRegionMod = if (announceLiveRegion) {
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(liveRegionMod)
             .then(hazeModifier)
             .clip(cardShape)
             .background(colors.surfaceGlass)
@@ -127,59 +152,55 @@ fun StepReasoningCard(
                         .clip(RoundedCornerShape(6.dp))
                         .background(badgeAccent.copy(alpha = 0.2f))
                         .border(1.dp, badgeAccent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (diagnosticError != null) "DIAGNOSTIC"
-                        else if (isPredictMode && hasExpectedAction) "PREDICT"
-                        else StepCategoryBadgeFormatter.labelFor(narrative.category),
-                        style = typography.hudMicroLabel.copy(
+                        text = badgeText,
+                        style = typography.captionAccessible.copy(
                             color = badgeAccent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
                 Text(
                     text = primaryText,
-                    style = typography.bodyMedium.copy(
+                    style = typography.storyCardHeadline.copy(
                         color = colors.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        fontWeight = FontWeight.SemiBold
                     ),
-                    maxLines = if (isExpanded) 2 else 1,
+                    maxLines = if (isExpanded) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
-                // FULL / BRIEF Toggle
+                // FULL / BRIEF Toggle (>= 48.dp touch target)
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
-                        .clickable { onToggleExpanded() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .unravelAccessibleClick(
+                            contentDescription = if (isExpanded) "Show brief step summary" else "Show full step explanation",
+                            role = Role.Button,
+                            stateDescription = if (isExpanded) "Expanded" else "Collapsed",
+                            onClick = onToggleExpanded
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isExpanded) "BRIEF" else "FULL",
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textTelemetry,
-                            fontSize = 9.sp
-                        )
+                        text = if (isExpanded) "Brief" else "Full",
+                        style = typography.pillLabelAccessible.copy(color = colors.textTelemetry)
                     )
                 }
             }
 
             if ((isExpanded || diagnosticError != null) && secondaryText.isNotBlank()) {
                 Text(
-                    text = if (diagnosticError != null) "WHY: $secondaryText" else "WHY: $secondaryText",
-                    style = typography.bodyMedium.copy(
-                        color = if (diagnosticError != null) colors.coralFlame else colors.textTelemetry,
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp
+                    text = if (isEveryday) secondaryText else "WHY: $secondaryText",
+                    style = typography.storyCardBody.copy(
+                        color = if (diagnosticError != null) colors.coralFlame else colors.textTelemetry
                     ),
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }
