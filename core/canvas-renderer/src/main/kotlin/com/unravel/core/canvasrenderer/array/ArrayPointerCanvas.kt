@@ -26,16 +26,25 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.accessibility.CanvasAccessibilityAction
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawCheckmarkGlyph
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawSwapGlyph
+import com.unravel.core.canvasrenderer.accessibility.buildCanvasAccessibilitySummary
+import com.unravel.core.canvasrenderer.accessibility.canvasAccessibilitySemantics
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawHorizontalThresholdCallout
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawPairBracketCallout
 import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
 import com.unravel.core.canvasrenderer.interpolator.ParabolicArcInterpolator
+import com.unravel.core.designsystem.accessibility.CalmMotion
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.ArrayNode
 import com.unravel.core.engine.model.CalloutAnchor
 import com.unravel.core.engine.model.CanvasCallout
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.HapticCue
 import com.unravel.core.engine.model.VisualStructureState
 import kotlinx.collections.immutable.ImmutableList
@@ -63,13 +72,25 @@ fun ArrayPointerCanvas(
     onBarTap: ((index: Int) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onPointerDrag: ((pointerName: String, targetIndex: Int) -> Unit)? = null,
-    callouts: ImmutableList<CanvasCallout> = persistentListOf()
+    callouts: ImmutableList<CanvasCallout> = persistentListOf(),
+    customActions: ImmutableList<CanvasAccessibilityAction> = persistentListOf(),
+    accessibilityLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val hapticEngine = LocalHapticEngine.current
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val colorBlindSymbols = LocalColorBlindSymbols.current
+    val calmMotionPref = LocalCalmMotion.current
+    val systemAnimScale = CalmMotion.rememberSystemAnimatorDurationScale()
+    val calmMotionActive = CalmMotion.isCalmActive(calmMotionPref, systemAnimScale)
+    val swapAnimSpec = remember(calmMotionPref, systemAnimScale) {
+        CalmMotion.resolveSpatialSpec<Float>(calmMotionPref, systemAnimScale)
+    }
+    val accessibilitySummary = remember(arrayState, accessibilityLens) {
+        buildCanvasAccessibilitySummary(arrayState, accessibilityLens)
+    }
 
     val padStartPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
     val padEndPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
@@ -93,7 +114,9 @@ fun ArrayPointerCanvas(
     val cachedBarPath = remember { Path() }
     val cachedBadgePath = remember { Path() }
     val cachedCalloutPath = remember { Path() }
+    val cachedSymbolPath = remember { Path() }
     val cachedThresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val cachedMutatingDash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
     val cachedBadgeTops = remember { FloatArray(64) }
     val cachedBadgeBottoms = remember { FloatArray(64) }
     val textMeasurer = rememberTextMeasurer()
@@ -119,12 +142,12 @@ fun ArrayPointerCanvas(
 
     // Dynamic internal animation for mutating/swapping indices when swapProgress is not caller-driven
     val internalSwapAnim = remember { Animatable(0f) }
-    LaunchedEffect(arrayState.mutatingIndices) {
+    LaunchedEffect(arrayState.mutatingIndices, swapAnimSpec) {
         if (arrayState.mutatingIndices.size == 2) {
             internalSwapAnim.snapTo(0f)
             internalSwapAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = ParabolicArcInterpolator.DefaultSpringSpec
+                animationSpec = swapAnimSpec
             )
         } else {
             internalSwapAnim.snapTo(0f)
@@ -144,6 +167,10 @@ fun ArrayPointerCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .canvasAccessibilitySemantics(
+                summary = accessibilitySummary,
+                customActions = customActions
+            )
             .pointerInput(itemCount, pointersByIndex, onPointerDrag, onSwap, onValueChange, onBarTap) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -309,7 +336,10 @@ fun ArrayPointerCanvas(
                     sourceCenter = baseGeom.center,
                     targetCenter = targetGeom.center,
                     progress = effectiveSwapProgress,
-                    arcHeight = if (isCompactHeight) arcHeightPx * 0.55f else arcHeightPx
+                    arcHeight = CalmMotion.resolveArcHeight(
+                        standardArcHeightPx = if (isCompactHeight) arcHeightPx * 0.55f else arcHeightPx,
+                        calmActive = calmMotionActive
+                    )
                 )
                 offsetX = interpolatedPos.x - baseGeom.center.x
                 offsetY = interpolatedPos.y - baseGeom.center.y
@@ -341,6 +371,43 @@ fun ArrayPointerCanvas(
             cachedBarPath.close()
 
             drawPath(path = cachedBarPath, color = barColor)
+
+            // WP-93 / JC-63: Color-blind non-color geometric markers strictly inside bar bounds (0px badge overlap)
+            if (colorBlindSymbols) {
+                val barW = barRight - barLeft
+                val barH = barBottom - barTop
+                val symbolRadius = minOf(barW * 0.28f, barH * 0.22f, 6.dp.toPx())
+                val isMutatingBar = arrayState.mutatingIndices.contains(i)
+                val isSortedBar = arrayState.sortedIndices.contains(i)
+                if (isMutatingBar) {
+                    drawPath(
+                        path = cachedBarPath,
+                        color = colors.textPrimary.copy(alpha = 0.85f),
+                        style = Stroke(width = 1.5.dp.toPx(), pathEffect = cachedMutatingDash)
+                    )
+                    if (symbolRadius >= 3.dp.toPx() && barH >= symbolRadius * 3f) {
+                        drawSwapGlyph(
+                            centerX = (barLeft + barRight) / 2f,
+                            centerY = barTop + symbolRadius * 1.6f,
+                            radius = symbolRadius,
+                            color = colors.canvasVoid,
+                            strokeWidthPx = 1.6.dp.toPx(),
+                            cachedPath = cachedSymbolPath
+                        )
+                    }
+                } else if (isSortedBar) {
+                    if (symbolRadius >= 3.dp.toPx() && barH >= symbolRadius * 3f) {
+                        drawCheckmarkGlyph(
+                            centerX = (barLeft + barRight) / 2f,
+                            centerY = barTop + symbolRadius * 1.6f,
+                            radius = symbolRadius,
+                            color = colors.canvasVoid,
+                            strokeWidthPx = 1.8.dp.toPx(),
+                            cachedPath = cachedSymbolPath
+                        )
+                    }
+                }
+            }
 
             // 3. Draw Monospace Value Label below baseline (strictly clamped inside canvas)
             val valueLayout = textMeasurer.measure(item.value.toString(), style = valueTextStyle)

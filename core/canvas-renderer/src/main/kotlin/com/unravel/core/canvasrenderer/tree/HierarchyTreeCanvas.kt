@@ -27,12 +27,21 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.canvasrenderer.accessibility.CanvasAccessibilityAction
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawCheckmarkGlyph
+import com.unravel.core.canvasrenderer.accessibility.ColorBlindSymbolRenderer.drawSwapGlyph
+import com.unravel.core.canvasrenderer.accessibility.buildCanvasAccessibilitySummary
+import com.unravel.core.canvasrenderer.accessibility.canvasAccessibilitySemantics
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer
 import com.unravel.core.canvasrenderer.callout.CanvasCalloutRenderer.drawCalloutPill
+import com.unravel.core.designsystem.accessibility.CalmMotion
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
 import com.unravel.core.designsystem.theme.UnravelMotionConstants
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.CalloutAnchor
 import com.unravel.core.engine.model.CanvasCallout
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.TreeEdge
 import com.unravel.core.engine.model.TreeNode
 import com.unravel.core.engine.model.VisualStructureState.HierarchyTreeState
@@ -130,13 +139,22 @@ fun HierarchyTreeCanvas(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     showGhostInsertionSlots: Boolean = false,
     onGhostSlotTap: ((parentNodeId: String, isLeft: Boolean) -> Unit)? = null,
-    callouts: ImmutableList<CanvasCallout> = persistentListOf()
+    callouts: ImmutableList<CanvasCallout> = persistentListOf(),
+    customActions: ImmutableList<CanvasAccessibilityAction> = persistentListOf(),
+    accessibilityLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val textMeasurer = rememberTextMeasurer()
+    val colorBlindSymbols = LocalColorBlindSymbols.current
+    val calmMotionPref = LocalCalmMotion.current
+    val systemAnimScale = CalmMotion.rememberSystemAnimatorDurationScale()
+    val calmMotionActive = CalmMotion.isCalmActive(calmMotionPref, systemAnimScale)
+    val accessibilitySummary = remember(state, accessibilityLens) {
+        buildCanvasAccessibilitySummary(state, accessibilityLens)
+    }
 
     val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
     val padRightPx = with(density) { contentPadding.calculateEndPadding(layoutDirection).toPx() }
@@ -148,6 +166,7 @@ fun HierarchyTreeCanvas(
 
     // Pre-allocated reusable paths & effects to guarantee ZERO heap allocations in onDraw
     val cachedBranchPath = remember { Path() }
+    val cachedSymbolPath = remember { Path() }
     val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
     val badgeCornerRadiusObj = remember(density) {
         val r = with(density) { 4.dp.toPx() }
@@ -169,17 +188,17 @@ fun HierarchyTreeCanvas(
         typography.hudMicroLabel.copy(color = colors.textTelemetry)
     }
 
-    // AVL rotation spring animation when rotatingSubtreeRootId transitions
+    // AVL rotation spring animation when rotatingSubtreeRootId transitions (honors CalmMotion)
     val rotationSpringAnim = remember { Animatable(0f) }
-    LaunchedEffect(state.rotatingSubtreeRootId) {
+    val rotationAnimSpec = remember(calmMotionPref, systemAnimScale) {
+        CalmMotion.resolveSpatialSpec<Float>(calmMotionPref, systemAnimScale)
+    }
+    LaunchedEffect(state.rotatingSubtreeRootId, rotationAnimSpec) {
         if (state.rotatingSubtreeRootId != null) {
             rotationSpringAnim.snapTo(0f)
             rotationSpringAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = UnravelMotionConstants.DAMPING_RATIO_SPATIAL,
-                    stiffness = UnravelMotionConstants.STIFFNESS_SPATIAL
-                )
+                animationSpec = rotationAnimSpec
             )
         } else {
             rotationSpringAnim.snapTo(0f)
@@ -189,6 +208,10 @@ fun HierarchyTreeCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .canvasAccessibilitySemantics(
+                summary = accessibilitySummary,
+                customActions = customActions
+            )
             .pointerInput(state, padLeftPx, padTopPx, padRightPx, padBottomPx, showGhostInsertionSlots, onNodeTap, onGhostSlotTap) {
                 detectTapGestures { tapOffset ->
                     val layout = TreeViewportLayoutCalculator.calculateLayout(
@@ -342,7 +365,7 @@ fun HierarchyTreeCanvas(
             val isVisited = state.visitedNodeIds.contains(nodeId)
             val isCandidate = state.candidateNodeIds.contains(nodeId)
 
-            if (isRotating && rotationSpringAnim.value > 0f) {
+            if (isRotating && !calmMotionActive && rotationSpringAnim.value > 0f) {
                 val arcProgress = rotationSpringAnim.value
                 val arcOffset = 10.dp.toPx() * (1f - arcProgress) * sin(arcProgress * Math.PI).toFloat()
                 nx = (nx + arcOffset).coerceIn(padLeftPx + nodeRadiusPx, size.width - padRightPx - nodeRadiusPx)
@@ -371,6 +394,41 @@ fun HierarchyTreeCanvas(
                 radius = nodeRadiusPx,
                 center = Offset(nx, ny)
             )
+            // WP-93 / JC-63: Color-blind geometric markers strictly inside tree node interior (0px badge/callout overlap)
+            if (colorBlindSymbols) {
+                val markerR = (nodeRadiusPx * 0.24f).coerceIn(2.5.dp.toPx(), 5.dp.toPx())
+                if (isRotating || isUnbalanced) {
+                    drawCircle(
+                        color = colors.textPrimary.copy(alpha = 0.85f),
+                        radius = (nodeRadiusPx - 2.5.dp.toPx()).coerceAtLeast(1f),
+                        center = Offset(nx, ny),
+                        style = Stroke(width = 1.4.dp.toPx(), pathEffect = dashedEffect)
+                    )
+                    drawSwapGlyph(
+                        centerX = nx,
+                        centerY = ny - nodeRadiusPx * 0.54f,
+                        radius = markerR,
+                        color = colors.canvasVoid,
+                        strokeWidthPx = 1.4.dp.toPx(),
+                        cachedPath = cachedSymbolPath
+                    )
+                } else if (isVisited && !isActive && !isCandidate) {
+                    drawCircle(
+                        color = colors.canvasVoid.copy(alpha = 0.55f),
+                        radius = (nodeRadiusPx - 2.8.dp.toPx()).coerceAtLeast(1f),
+                        center = Offset(nx, ny),
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                    drawCheckmarkGlyph(
+                        centerX = nx,
+                        centerY = ny - nodeRadiusPx * 0.54f,
+                        radius = markerR,
+                        color = colors.canvasVoid,
+                        strokeWidthPx = 1.5.dp.toPx(),
+                        cachedPath = cachedSymbolPath
+                    )
+                }
+            }
             drawCircle(
                 color = when {
                     isRotating -> colors.coralFlame
