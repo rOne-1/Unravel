@@ -5,6 +5,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
+import com.unravel.core.designsystem.accessibility.LocalHapticsEnabled
 
 // Dark color scheme mapped from Unravel design tokens
 // Reference: unravel_master_architecture_blueprint.md Section 1.3
@@ -30,13 +33,19 @@ fun UnravelTheme(
     typography: UnravelTypography = UnravelTypography(),
     motion: UnravelMotion = UnravelMotion(),
     glass: UnravelGlass = UnravelGlass(),
+    calmMotion: Boolean = false,
+    colorBlindSymbols: Boolean = true,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     CompositionLocalProvider(
         LocalUnravelColors provides colors,
         LocalUnravelTypography provides typography,
         LocalUnravelMotion provides motion,
-        LocalUnravelGlass provides glass
+        LocalUnravelGlass provides glass,
+        LocalCalmMotion provides calmMotion,
+        LocalColorBlindSymbols provides colorBlindSymbols,
+        LocalHapticsEnabled provides hapticsEnabled
     ) {
         MaterialTheme(
             colorScheme = DarkColorScheme,
