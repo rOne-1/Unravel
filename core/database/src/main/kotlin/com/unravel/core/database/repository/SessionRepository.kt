@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Repository interface providing instant (< 1ms) in-memory session resume and asynchronous persistence.
@@ -102,12 +105,17 @@ class SessionRepositoryImpl(
 
     private val _activeSessionFlow = MutableStateFlow(ActiveSessionPreferences())
     override val activeSessionFlow: StateFlow<ActiveSessionPreferences> = _activeSessionFlow.asStateFlow()
+    private val writeMutex = Mutex()
+    private val pendingWrites = AtomicLong(0L)
 
     init {
         // Eagerly populate and sync in-memory StateFlow from persisted DataStore state
+        // without clobbering newer in-memory writes that are still flushing to disk.
         scope.launch {
             dataStore.data.collect { persisted ->
-                _activeSessionFlow.value = persisted
+                if (pendingWrites.get() == 0L) {
+                    _activeSessionFlow.value = persisted
+                }
             }
         }
     }
@@ -118,17 +126,25 @@ class SessionRepositoryImpl(
     }
 
     override suspend fun saveActiveSession(session: ActiveSessionPreferences) {
+        pendingWrites.incrementAndGet()
         // Update in-memory cache immediately
         _activeSessionFlow.value = session
-        // Persist to DataStore asynchronously
+        // Persist latest state to DataStore asynchronously in strict FIFO order
         scope.launch {
-            runCatching {
-                dataStore.updateData { session }
+            try {
+                writeMutex.withLock {
+                    runCatching {
+                        dataStore.updateData { _activeSessionFlow.value }
+                    }
+                }
+            } finally {
+                pendingWrites.decrementAndGet()
             }
         }
     }
 
     override suspend fun clearSession() {
+        pendingWrites.incrementAndGet()
         val current = _activeSessionFlow.value
         val cleared = ActiveSessionPreferences(
             codeLanguageMode = current.codeLanguageMode,
@@ -141,8 +157,14 @@ class SessionRepositoryImpl(
         )
         _activeSessionFlow.value = cleared
         scope.launch {
-            runCatching {
-                dataStore.updateData { cleared }
+            try {
+                writeMutex.withLock {
+                    runCatching {
+                        dataStore.updateData { _activeSessionFlow.value }
+                    }
+                }
+            } finally {
+                pendingWrites.decrementAndGet()
             }
         }
     }
