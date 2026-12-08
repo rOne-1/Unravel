@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,6 +49,7 @@ import com.unravel.core.canvasrenderer.array.ArrayPointerCanvas
 import com.unravel.core.canvasrenderer.graph.SpatialGridGraphCanvas
 import com.unravel.core.canvasrenderer.linked.LinkedNodeCanvas
 import com.unravel.core.canvasrenderer.tree.HierarchyTreeCanvas
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.ExpectedAction
@@ -56,14 +58,15 @@ import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxMode
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import com.unravel.feature.sandbox.ui.BuildModeWorkbenchDock
-import com.unravel.feature.sandbox.ui.ConceptBlueprintSheet
 import com.unravel.feature.sandbox.ui.LiveCodeTraceSheet
 import com.unravel.feature.sandbox.ui.MissionAndVariantStrip
 import com.unravel.feature.sandbox.ui.ModePurposeBanner
 import com.unravel.feature.sandbox.ui.PredictDecisionDock
 import com.unravel.feature.sandbox.ui.StepReasoningCard
 import com.unravel.feature.sandbox.ui.TimelineScrubberDock
+import com.unravel.feature.sandbox.ui.TopicGuideSheet
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.collections.immutable.persistentListOf
@@ -267,12 +270,18 @@ fun SandboxContent(
             }
         }
 
-        // Tier 2 Concept Blueprint Modal Sheet ([?] or First-Open Auto-Launch)
+        // WP-95: Always-Available 3-Tab [? Guide] Hub (openable unlimited times)
         if (state.isConceptSheetVisible) {
-            ConceptBlueprintSheet(
+            TopicGuideSheet(
                 blueprint = state.conceptBlueprint,
+                activeTab = state.activeGuideTab,
+                experienceLens = state.experienceLens,
+                hasDismissedModeTips = state.dismissedModeBanners.isNotEmpty(),
+                onSelectTab = { tab -> onIntent(SandboxIntent.SelectTopicGuideTab(tab)) },
                 onDismiss = { onIntent(SandboxIntent.DismissConceptSheet) },
-                onLoadWorstCase = { onIntent(SandboxIntent.LoadWorstCaseInBuild) }
+                onLoadWorstCase = { onIntent(SandboxIntent.LoadWorstCaseInBuild) },
+                onRestoreInlineModeTips = { onIntent(SandboxIntent.RestoreInlineModeTips) },
+                onOpenCodeDrawer = { onIntent(SandboxIntent.OpenCodeBridgeFromGuide) }
             )
         }
     }
@@ -354,22 +363,25 @@ private fun SandboxZone1TopBar(
                 )
             }
 
-            // [?] Concept Blueprint Trigger
+            // WP-95: Always-Available Labeled [? Guide] Pill (>= 48.dp x 48.dp touch target)
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(colors.electricVioletDeep.copy(alpha = 0.35f))
-                    .border(1.dp, colors.electricVioletBright, CircleShape)
-                    .clickable { onIntent(SandboxIntent.ToggleConceptSheet(true)) },
+                    .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
+                    .unravelAccessibleClick(
+                        contentDescription = "Open topic and controls guide",
+                        role = Role.Button,
+                        onClick = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.THE_IDEA)) }
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "?",
-                    style = typography.hudMicroLabel.copy(
+                    text = "? Guide",
+                    style = typography.pillLabelAccessible.copy(
                         color = colors.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontWeight = FontWeight.Bold
                     )
                 )
             }

@@ -9,6 +9,7 @@ import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.AlgorithmVariantSpec
 import com.unravel.core.engine.model.CodeLanguageMode
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
@@ -22,25 +23,52 @@ import kotlinx.collections.immutable.persistentSetOf
  */
 enum class SandboxMode(
     val displayLabel: String,
-    val modeDescription: String
+    val modeDescription: String,
+    val everydayLabel: String,
+    val everydaySubtitle: String,
+    val everydayDescription: String
 ) {
     /** Guided observation, step-by-step reasoning, and bidirectional scrubbing. */
     PLAYBACK(
         displayLabel = "LEARN",
-        modeDescription = "Watch or scrub step-by-step with live 'Why' causal explanations."
+        modeDescription = "Watch or scrub step-by-step with live 'Why' causal explanations.",
+        everydayLabel = "Watch",
+        everydaySubtitle = "Watch Step-by-Step",
+        everydayDescription = "Play or step forward and back to see why each move happens."
     ),
 
     /** Direct interactive mutation of input structures & curated stress-test presets. */
     DIRECT_EDIT(
         displayLabel = "BUILD",
-        modeDescription = "Reshape data or pick edge-case presets, then tap Unravel."
+        modeDescription = "Reshape data or pick edge-case presets, then tap Unravel.",
+        everydayLabel = "Try",
+        everydaySubtitle = "Try Your Own Input",
+        everydayDescription = "Change the items or pick a puzzle preset, then tap Run."
     ),
 
     /** Active decision prediction with explicit choices and rule-based error diagnostics. */
     CHALLENGE_BE_THE_ALGO(
         displayLabel = "PREDICT",
-        modeDescription = "Predict the algorithm's next decision at each checkpoint."
-    )
+        modeDescription = "Predict the algorithm's next decision at each checkpoint.",
+        everydayLabel = "Decide",
+        everydaySubtitle = "You Decide the Next Step",
+        everydayDescription = "Choose the next move yourself and get instant plain-English feedback."
+    );
+
+    fun labelForLens(lens: ExperienceLens): String =
+        if (lens == ExperienceLens.EVERYDAY) everydayLabel else displayLabel
+
+    fun descriptionForLens(lens: ExperienceLens): String =
+        if (lens == ExperienceLens.EVERYDAY) everydayDescription else modeDescription
+}
+
+/**
+ * WP-95 / JC-60: Tabs inside the Always-Available 3-Tab [? Guide] Hub ([TopicGuideSheet]).
+ */
+enum class TopicGuideTab(val label: String) {
+    THE_IDEA("The Idea"),
+    HOW_TO_USE("How to Use"),
+    CS_BRIDGE("CS & Code Bridge")
 }
 
 /**
@@ -77,6 +105,13 @@ data class SandboxUiState(
     val codeSpec: AlgorithmCodeSpec = AlgorithmBlueprintRegistry.getCodeSpec(algorithmId, activeVariantId),
     val codeLanguageMode: CodeLanguageMode = CodeLanguageMode.PLAIN_LOGIC,
     val isConceptSheetVisible: Boolean = false,
+    val activeGuideTab: TopicGuideTab = TopicGuideTab.THE_IDEA,
+    val isCodeBridgeRevealed: Boolean = false,
+    val experienceLens: ExperienceLens = ExperienceLens.EVERYDAY,
+    val calmMotionEnabled: Boolean = false,
+    val colorBlindSymbolsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val isAccessibilitySheetVisible: Boolean = false,
     val isReasoningExpanded: Boolean = true,
     val challengeAttemptsTotal: Int = 0,
     val challengeAttemptsCorrect: Int = 0,

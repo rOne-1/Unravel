@@ -21,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
@@ -31,6 +33,7 @@ import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.sandbox.model.BuildGridTool
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -176,21 +179,47 @@ fun BuildModeWorkbenchDock(
                     }
                 }
 
+                // Contextual [?] How-to-Use help button (>= 48.dp hit target, jumps straight to Guide Tab 2)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.electricVioletDeep.copy(alpha = 0.35f))
+                        .border(1.dp, colors.electricVioletBright, RoundedCornerShape(10.dp))
+                        .unravelAccessibleClick(
+                            contentDescription = "How Try mode works",
+                            role = Role.Button,
+                            onClick = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.HOW_TO_USE)) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "?",
+                        style = typography.pillLabelAccessible.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+
                 // Primary NeonMint CTA: Commit & Unravel
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.neonMint)
-                        .clickable { onIntent(SandboxIntent.CommitBuildAndUnravel) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Run step-by-step animation with your custom input",
+                            role = Role.Button,
+                            onClick = { onIntent(SandboxIntent.CommitBuildAndUnravel) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "▶ Unravel",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.canvasVoid,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }

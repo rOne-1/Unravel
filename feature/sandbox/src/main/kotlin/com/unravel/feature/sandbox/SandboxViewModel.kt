@@ -13,6 +13,7 @@ import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.ArrayNode
 import com.unravel.core.engine.model.CodeLanguageMode
 import com.unravel.core.engine.model.ExpectedAction
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.TreeNode
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.core.engine.validator.ChallengeValidator
@@ -22,6 +23,7 @@ import com.unravel.feature.sandbox.model.BuildGridTool
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxMode
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
@@ -210,6 +212,59 @@ class SandboxViewModel(
                 _uiState.update { it.copy(buildGridTool = intent.tool) }
             }
             is SandboxIntent.DirectEditGridCell -> directEditGridCell(intent.row, intent.col)
+            is SandboxIntent.OpenTopicGuide -> {
+                _uiState.update {
+                    it.copy(
+                        isConceptSheetVisible = true,
+                        activeGuideTab = intent.initialTab
+                    )
+                }
+            }
+            is SandboxIntent.SelectTopicGuideTab -> {
+                _uiState.update { it.copy(activeGuideTab = intent.tab) }
+            }
+            SandboxIntent.RestoreInlineModeTips -> {
+                _uiState.update { it.copy(dismissedModeBanners = persistentSetOf()) }
+            }
+            SandboxIntent.OpenCodeBridgeFromGuide -> {
+                _uiState.update {
+                    it.copy(
+                        isConceptSheetVisible = false,
+                        isCodeBridgeRevealed = true
+                    )
+                }
+                persistBlueprintSeen()
+            }
+            is SandboxIntent.SetCodeBridgeRevealed -> {
+                _uiState.update { it.copy(isCodeBridgeRevealed = intent.revealed) }
+            }
+            is SandboxIntent.SetExperienceLens -> {
+                _uiState.update { it.copy(experienceLens = intent.lens) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setExperienceLens(intent.lens.name)
+                }
+            }
+            is SandboxIntent.SetCalmMotionEnabled -> {
+                _uiState.update { it.copy(calmMotionEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setCalmMotionEnabled(intent.enabled)
+                }
+            }
+            is SandboxIntent.SetColorBlindSymbolsEnabled -> {
+                _uiState.update { it.copy(colorBlindSymbolsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setColorBlindSymbolsEnabled(intent.enabled)
+                }
+            }
+            is SandboxIntent.SetHapticsEnabled -> {
+                _uiState.update { it.copy(hapticsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setHapticsEnabled(intent.enabled)
+                }
+            }
+            is SandboxIntent.ToggleAccessibilitySheet -> {
+                _uiState.update { it.copy(isAccessibilitySheetVisible = intent.visible) }
+            }
         }
     }
 

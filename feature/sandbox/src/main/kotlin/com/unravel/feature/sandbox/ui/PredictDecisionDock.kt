@@ -16,9 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
@@ -27,6 +29,7 @@ import com.unravel.core.engine.model.RotationDirection
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -234,23 +237,53 @@ fun PredictDecisionDock(
                     }
                 }
 
-                if (state.consecutiveMissesOnFrame >= 2 && !state.isHintRevealed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.End)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.electricVioletDeep.copy(alpha = 0.4f))
+                            .background(colors.electricVioletDeep.copy(alpha = 0.35f))
                             .border(1.dp, colors.electricVioletBright, RoundedCornerShape(8.dp))
-                            .clickable { onIntent(SandboxIntent.RevealPredictHint) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .unravelAccessibleClick(
+                                contentDescription = "How Decide mode works",
+                                role = Role.Button,
+                                onClick = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.HOW_TO_USE)) }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Show Hint",
-                            style = typography.hudMicroLabel.copy(
+                            text = "? How this mode works",
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         )
+                    }
+
+                    if (state.consecutiveMissesOnFrame >= 2 && !state.isHintRevealed) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.electricVioletDeep.copy(alpha = 0.4f))
+                                .border(1.dp, colors.electricVioletBright, RoundedCornerShape(8.dp))
+                                .unravelAccessibleClick(
+                                    contentDescription = "Show hint for this decision step",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SandboxIntent.RevealPredictHint) }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Show Hint",
+                                style = typography.pillLabelAccessible.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
                     }
                 }
             } else {

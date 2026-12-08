@@ -4,6 +4,7 @@ import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.CodeLanguageMode
 import com.unravel.core.engine.model.ExpectedAction
+import com.unravel.core.engine.model.ExperienceLens
 
 /**
  * User and lifecycle intents consumed by [com.unravel.feature.sandbox.SandboxViewModel].
@@ -49,4 +50,16 @@ sealed interface SandboxIntent {
     data class DirectEditSetCycleEntry(val nodeId: String?) : SandboxIntent
     data class SelectBuildGridTool(val tool: BuildGridTool) : SandboxIntent
     data class DirectEditGridCell(val row: Int, val col: Int) : SandboxIntent
+
+    // V3 Always-On 3-Tab Guide Hub, Progressive Code Bridge & Accessibility intents (WP-95..WP-97)
+    data class OpenTopicGuide(val initialTab: TopicGuideTab = TopicGuideTab.THE_IDEA) : SandboxIntent
+    data class SelectTopicGuideTab(val tab: TopicGuideTab) : SandboxIntent
+    data object RestoreInlineModeTips : SandboxIntent
+    data object OpenCodeBridgeFromGuide : SandboxIntent
+    data class SetCodeBridgeRevealed(val revealed: Boolean) : SandboxIntent
+    data class SetExperienceLens(val lens: ExperienceLens) : SandboxIntent
+    data class SetCalmMotionEnabled(val enabled: Boolean) : SandboxIntent
+    data class SetColorBlindSymbolsEnabled(val enabled: Boolean) : SandboxIntent
+    data class SetHapticsEnabled(val enabled: Boolean) : SandboxIntent
+    data class ToggleAccessibilitySheet(val visible: Boolean) : SandboxIntent
 }
