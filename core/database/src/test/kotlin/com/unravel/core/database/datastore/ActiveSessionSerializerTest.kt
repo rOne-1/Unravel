@@ -104,4 +104,50 @@ class ActiveSessionSerializerTest {
 
         assertEquals(original, decoded)
     }
+
+    @Test
+    fun legacyV080PayloadDeserializesCleanlyWithV3Defaults() = runTest {
+        val legacyV080Json = """
+            {"algorithmId":"quick_sort","stepIndex":5,"playbackSpeed":1.0,"datasetJson":"[9,3,7]","timestampEpochMs":1720000000000,"selectedVariantId":"quicksort_lomuto","codeLanguageMode":"KOTLIN","hasCompletedOnboarding":true,"freeExplorationUnlocked":true}
+        """.trimIndent()
+
+        val decoded = ActiveSessionSerializer.readFrom(ByteArrayInputStream(legacyV080Json.toByteArray()))
+
+        assertEquals("quick_sort", decoded.algorithmId)
+        assertEquals("quicksort_lomuto", decoded.selectedVariantId)
+        assertEquals("KOTLIN", decoded.codeLanguageMode)
+        assertTrue(decoded.hasCompletedOnboarding)
+        assertTrue(decoded.freeExplorationUnlocked)
+
+        // WP-94 V3 additive defaults
+        assertEquals("EVERYDAY", decoded.experienceLens)
+        assertFalse(decoded.calmMotionEnabled)
+        assertTrue(decoded.colorBlindSymbolsEnabled)
+        assertTrue(decoded.hapticsEnabled)
+    }
+
+    @Test
+    fun v3AccessibilityAndLensPreferencesRoundtripPreservesAllFields() = runTest {
+        val original = ActiveSessionPreferences(
+            algorithmId = "avl_rotations",
+            stepIndex = 4,
+            playbackSpeed = 1.25f,
+            datasetJson = "{}",
+            timestampEpochMs = 1725000000000L,
+            selectedVariantId = "avl_lr",
+            codeLanguageMode = "PLAIN_LOGIC",
+            hasCompletedOnboarding = true,
+            freeExplorationUnlocked = false,
+            experienceLens = "TECHNICAL_CODE",
+            calmMotionEnabled = true,
+            colorBlindSymbolsEnabled = false,
+            hapticsEnabled = false
+        )
+
+        val output = ByteArrayOutputStream()
+        ActiveSessionSerializer.writeTo(original, output)
+        val decoded = ActiveSessionSerializer.readFrom(ByteArrayInputStream(output.toByteArray()))
+
+        assertEquals(original, decoded)
+    }
 }

@@ -62,6 +62,34 @@ interface SessionRepository {
     suspend fun setFreeExplorationUnlocked(unlocked: Boolean) {
         saveActiveSession(getActiveSession().copy(freeExplorationUnlocked = unlocked))
     }
+
+    /**
+     * WP-94: Persists the learner's Explanation Style (`EVERYDAY` or `TECHNICAL_CODE`).
+     */
+    suspend fun setExperienceLens(lens: String) {
+        saveActiveSession(getActiveSession().copy(experienceLens = lens))
+    }
+
+    /**
+     * WP-94: Persists whether Calm Motion (reduced animation) is enabled.
+     */
+    suspend fun setCalmMotionEnabled(enabled: Boolean) {
+        saveActiveSession(getActiveSession().copy(calmMotionEnabled = enabled))
+    }
+
+    /**
+     * WP-94: Persists whether color-blind geometric symbol redundancy is enabled.
+     */
+    suspend fun setColorBlindSymbolsEnabled(enabled: Boolean) {
+        saveActiveSession(getActiveSession().copy(colorBlindSymbolsEnabled = enabled))
+    }
+
+    /**
+     * WP-94: Persists whether tactile haptic cues are enabled.
+     */
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        saveActiveSession(getActiveSession().copy(hapticsEnabled = enabled))
+    }
 }
 
 /**
@@ -105,7 +133,11 @@ class SessionRepositoryImpl(
         val cleared = ActiveSessionPreferences(
             codeLanguageMode = current.codeLanguageMode,
             hasCompletedOnboarding = current.hasCompletedOnboarding,
-            freeExplorationUnlocked = current.freeExplorationUnlocked
+            freeExplorationUnlocked = current.freeExplorationUnlocked,
+            experienceLens = current.experienceLens,
+            calmMotionEnabled = current.calmMotionEnabled,
+            colorBlindSymbolsEnabled = current.colorBlindSymbolsEnabled,
+            hapticsEnabled = current.hapticsEnabled
         )
         _activeSessionFlow.value = cleared
         scope.launch {
