@@ -93,6 +93,23 @@ interface AlgorithmGenerator<T : VisualStructureState> {
     fun generateFrames(initialState: T, variantId: String): ImmutableList<AlgorithmFrame> =
         generateFrames(initialState)
 
+    /**
+     * Generates a deterministic sequence for a specific [variantId] and [lens] (WP-89 / WP-90 / JC-57).
+     * Allocates only the active lens's strings on each frame to preserve the < 2 MB heap ceiling.
+     */
+    fun generateFrames(
+        initialState: T,
+        variantId: String,
+        lens: ExperienceLens
+    ): ImmutableList<AlgorithmFrame> {
+        val baseFrames = generateFrames(initialState, variantId)
+        return if (lens == ExperienceLens.EVERYDAY) {
+            EverydayHumanLensMapper.transformTrace(algorithmId, baseFrames)
+        } else {
+            baseFrames
+        }
+    }
+
     companion object {
         const val MAX_FRAMES = 1_500
     }
