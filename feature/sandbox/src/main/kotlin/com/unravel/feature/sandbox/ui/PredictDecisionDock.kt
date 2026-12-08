@@ -2,7 +2,6 @@ package com.unravel.feature.sandbox.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
@@ -27,6 +28,7 @@ import com.unravel.core.engine.model.RotationDirection
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -217,40 +219,73 @@ fun PredictDecisionDock(
                                 .clip(pillShape)
                                 .background(bg)
                                 .border(1.5.dp, border, pillShape)
-                                .clickable { onIntent(SandboxIntent.SubmitChallengeAction(choice.action)) }
+                                .unravelAccessibleClick(
+                                    contentDescription = "Choose ${choice.label}",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SandboxIntent.SubmitChallengeAction(choice.action)) }
+                                )
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = choice.label,
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.pillLabelAccessible.copy(
                                     color = if (isHintHighlighted) colors.neonMint else colors.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
+                                    fontWeight = FontWeight.Bold
                                 ),
-                                maxLines = 1
+                                maxLines = 2
                             )
                         }
                     }
                 }
 
-                if (state.consecutiveMissesOnFrame >= 2 && !state.isHintRevealed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.End)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.electricVioletDeep.copy(alpha = 0.4f))
+                            .background(colors.electricVioletDeep.copy(alpha = 0.35f))
                             .border(1.dp, colors.electricVioletBright, RoundedCornerShape(8.dp))
-                            .clickable { onIntent(SandboxIntent.RevealPredictHint) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .unravelAccessibleClick(
+                                contentDescription = "How Decide mode works",
+                                role = Role.Button,
+                                onClick = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.HOW_TO_USE)) }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Show Hint",
-                            style = typography.hudMicroLabel.copy(
+                            text = "? How this mode works",
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         )
+                    }
+
+                    if (state.consecutiveMissesOnFrame >= 2 && !state.isHintRevealed) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.electricVioletDeep.copy(alpha = 0.4f))
+                                .border(1.dp, colors.electricVioletBright, RoundedCornerShape(8.dp))
+                                .unravelAccessibleClick(
+                                    contentDescription = "Show hint for this decision step",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SandboxIntent.RevealPredictHint) }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Show Hint",
+                                style = typography.pillLabelAccessible.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
                     }
                 }
             } else {
@@ -265,24 +300,34 @@ fun PredictDecisionDock(
                         } else {
                             "Advancing to next decision checkpoint..."
                         },
-                        style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                        style = typography.captionAccessible.copy(color = colors.textTelemetry),
+                        modifier = Modifier.weight(1f)
                     )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.electricVioletBright)
-                            .clickable {
-                                if (state.currentFrameIndex >= state.totalFrames - 1) {
-                                    onIntent(SandboxIntent.ResetDataset())
+                            .unravelAccessibleClick(
+                                contentDescription = if (state.currentFrameIndex >= state.totalFrames - 1) {
+                                    "Restart checkpoint run"
                                 } else {
-                                    onIntent(SandboxIntent.StepForward)
+                                    "Advance to next decision checkpoint"
+                                },
+                                role = Role.Button,
+                                onClick = {
+                                    if (state.currentFrameIndex >= state.totalFrames - 1) {
+                                        onIntent(SandboxIntent.ResetDataset())
+                                    } else {
+                                        onIntent(SandboxIntent.StepForward)
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (state.currentFrameIndex >= state.totalFrames - 1) "Restart" else "Next ▶",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )

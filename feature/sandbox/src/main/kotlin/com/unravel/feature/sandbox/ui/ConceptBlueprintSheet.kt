@@ -3,10 +3,11 @@ package com.unravel.feature.sandbox.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,21 +31,61 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmConceptBlueprint
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.sandbox.model.SandboxMode
+import com.unravel.feature.sandbox.model.TopicGuideTab
 
 /**
- * Tier 2 `[?]` Concept Blueprint Modal Bottom Sheet (WP-74 / Blueprint §4).
- * Scannable in 15 seconds: mental model analogy, procedural invariant mini-diagram,
- * contextual 4-color legend, complexity intuition + worst-case trigger, and action footer.
+ * Pure structure-specific How-to-Use catalog powering Tab 2 of [TopicGuideSheet] (WP-95 / JC-60).
+ * Always reachable regardless of whether inline mode tips were dismissed.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+object TopicHowToUseCatalog {
+    data class ModeTutorial(
+        val watchTip: String,
+        val tryTouchTip: String,
+        val tryDockTip: String,
+        val decideTip: String
+    )
+
+    fun tutorialFor(category: SandboxCategory): ModeTutorial = when (category) {
+        SandboxCategory.ARRAY_POINTER -> ModeTutorial(
+            watchTip = "Tap Play to watch bars move step by step, or drag the timeline slider forward and backward to replay any moment.",
+            tryTouchTip = "Drag any bar up or down to change its number, or drag one bar onto another to swap them.",
+            tryDockTip = "Prefer taps? Use the + / - buttons and puzzle presets in the bottom Try dock, then tap Run.",
+            decideTip = "At each checkpoint, tap Swap or Keep Order (or drag the highlighted marker) to predict the next move. Tap Show Hint anytime; 80%+ earns Mastery."
+        )
+        SandboxCategory.LINKED_STACK_QUEUE -> ModeTutorial(
+            watchTip = "Tap Play or step forward to follow how links rewire, loops get caught, or items enter and leave the stack or queue.",
+            tryTouchTip = "Tap any circle in the chain to move the loop connection (for Cycle Detection).",
+            tryDockTip = "Use Add Item, Remove Item, or puzzle presets in the bottom Try dock, then tap Run.",
+            decideTip = "Choose which item moves or links next using the bottom choice buttons or by tapping the highlighted circle. 80%+ earns Mastery."
+        )
+        SandboxCategory.HIERARCHICAL_TREE -> ModeTutorial(
+            watchTip = "Tap Play or step forward to watch values travel down left/right branches and see tall trees rebalance themselves.",
+            tryTouchTip = "Tap any circle on the tree to remove it and watch the structure reshape.",
+            tryDockTip = "Use Add Number or choose Balanced / Skewed presets in the Try dock, then tap Run.",
+            decideTip = "Tap the left or right branch (or use the bottom decision pills) to pick where the value goes next. 80%+ earns Mastery."
+        )
+        SandboxCategory.SPATIAL_GRID_GRAPH -> ModeTutorial(
+            watchTip = "Tap Play to watch the search expand from Start (S) toward Goal (G) and highlight the shortest route.",
+            tryTouchTip = "Tap or drag across grid squares to paint Walls, heavy Mud (3x cost), or move Start (S) and Goal (G).",
+            tryDockTip = "Switch brush tools (Wall, Mud 3x, Move S, Move G) or load presets in the Try dock, then tap Run.",
+            decideTip = "Tap the next waiting edge square (or pick from the bottom choice buttons) to expand the search yourself. 80%+ earns Mastery."
+        )
+    }
+}
+
+/**
+ * Backward-compatible alias keeping existing callers compiling while routing to [TopicGuideSheet].
+ */
 @Composable
 fun ConceptBlueprintSheet(
     blueprint: AlgorithmConceptBlueprint,
@@ -52,9 +93,43 @@ fun ConceptBlueprintSheet(
     onLoadWorstCase: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    TopicGuideSheet(
+        blueprint = blueprint,
+        activeTab = TopicGuideTab.THE_IDEA,
+        experienceLens = ExperienceLens.EVERYDAY,
+        hasDismissedModeTips = false,
+        onSelectTab = {},
+        onDismiss = onDismiss,
+        onLoadWorstCase = onLoadWorstCase,
+        onRestoreInlineModeTips = {},
+        onOpenCodeDrawer = onDismiss,
+        modifier = modifier
+    )
+}
+
+/**
+ * WP-95 / JC-60: Always-Available 3-Tab `[? Guide]` Hub (`The Idea` | `How to Use` | `CS & Code Bridge`).
+ * Openable unlimited times from Zone 1 `[? Guide]` or contextual `[?]` dock buttons.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TopicGuideSheet(
+    blueprint: AlgorithmConceptBlueprint,
+    activeTab: TopicGuideTab,
+    experienceLens: ExperienceLens,
+    hasDismissedModeTips: Boolean,
+    onSelectTab: (TopicGuideTab) -> Unit,
+    onDismiss: () -> Unit,
+    onLoadWorstCase: () -> Unit,
+    onRestoreInlineModeTips: () -> Unit,
+    onOpenCodeDrawer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEveryday = experienceLens == ExperienceLens.EVERYDAY
+    val tutorial = TopicHowToUseCatalog.tutorialFor(blueprint.algorithmId.category)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -70,113 +145,303 @@ fun ConceptBlueprintSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header & Mental Model Analogy
+            // Header
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "CONCEPT BLUEPRINT · ${blueprint.algorithmId.title.uppercase()}",
-                    style = typography.hudMicroLabel.copy(
+                    text = "TOPIC GUIDE · ${blueprint.algorithmId.title.uppercase()}",
+                    style = typography.captionAccessible.copy(
                         color = colors.electricVioletBright,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.8.sp
                     )
                 )
                 Text(
-                    text = blueprint.tagline,
+                    text = if (isEveryday && blueprint.everydaySubtitle.isNotBlank()) {
+                        blueprint.everydaySubtitle
+                    } else {
+                        blueprint.tagline
+                    },
                     style = typography.titleMedium.copy(
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 )
-                Text(
-                    text = blueprint.mentalModelAnalogy,
-                    style = typography.bodyMedium.copy(
-                        color = colors.textTelemetry,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                )
             }
 
-            // 2. Procedural Invariant Mini-Diagram + Rule & Tie-Breaker
-            Box(
+            // 3-Tab Selector Bar (>= 48.dp hit targets, Role.Tab, stateDescription)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surfaceGlass)
                     .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProceduralInvariantDiagram(
-                        category = blueprint.algorithmId.category,
+                TopicGuideTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp)
-                    )
-                    Text(
-                        text = "INVARIANT: ${blueprint.coreInvariantRule}",
-                        style = typography.bodyMedium.copy(
-                            color = colors.neonMint,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    )
-                    Text(
-                        text = "TIE-BREAKER: ${blueprint.tieBreakerSummary}",
-                        style = typography.bodyMedium.copy(
-                            color = colors.textTelemetry,
-                            fontSize = 11.5.sp
-                        )
-                    )
-                }
-            }
-
-            // 3. Contextual 4-Color Visual Key
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                ColorKeyChip(color = colors.electricVioletBright, label = "Compare / Focus")
-                ColorKeyChip(color = colors.coralFlame, label = "Swap / Mutate")
-                ColorKeyChip(color = colors.neonMint, label = "Locked / Path")
-                ColorKeyChip(color = colors.structuralSlateMuted, label = "Eliminated")
-            }
-
-            // 4. Performance Intuition Strip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.structuralSlateMuted)
-                    .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
-                    .padding(10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) colors.electricVioletBright else Color.Transparent)
+                            .unravelAccessibleClick(
+                                contentDescription = "${tab.label} guide tab",
+                                role = Role.Tab,
+                                stateDescription = if (selected) "Selected" else "Not selected",
+                                onClick = { onSelectTab(tab) }
+                            )
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "BEST ${blueprint.algorithmId.timeComplexityBest}",
-                            style = typography.hudMicroLabel.copy(color = colors.neonMint, fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = "WORST ${blueprint.algorithmId.timeComplexityWorst}",
-                            style = typography.hudMicroLabel.copy(color = colors.coralFlame, fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = "SPACE ${blueprint.algorithmId.spaceComplexity}",
-                            style = typography.hudMicroLabel.copy(color = colors.electricVioletBright, fontWeight = FontWeight.Bold)
+                            text = tab.label,
+                            style = typography.pillLabelAccessible.copy(
+                                color = if (selected) colors.textPrimary else colors.textTelemetry,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            maxLines = 2
                         )
                     }
-                    Text(
-                        text = blueprint.worstCaseTrigger,
-                        style = typography.bodyMedium.copy(color = colors.textTelemetry, fontSize = 11.5.sp)
-                    )
                 }
             }
 
-            // 5. Action Footer
+            when (activeTab) {
+                TopicGuideTab.THE_IDEA -> {
+                    // 1. Everyday Story / Analogy
+                    Text(
+                        text = if (isEveryday && blueprint.everydayAnalogy.isNotBlank()) {
+                            blueprint.everydayAnalogy
+                        } else {
+                            blueprint.mentalModelAnalogy
+                        },
+                        style = typography.storyCardBody.copy(color = colors.textPrimary)
+                    )
+
+                    // 2. Golden Rule Visual Diagram + Plain Rule & Tie-Breaker
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceGlass)
+                            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ProceduralInvariantDiagram(
+                                category = blueprint.algorithmId.category,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                            )
+                            Text(
+                                text = if (isEveryday && blueprint.goldenRulePlain.isNotBlank()) {
+                                    "THE GOLDEN RULE: ${blueprint.goldenRulePlain}"
+                                } else {
+                                    "INVARIANT: ${blueprint.coreInvariantRule}"
+                                },
+                                style = typography.storyCardBody.copy(
+                                    color = colors.neonMint,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                            Text(
+                                text = if (isEveryday && blueprint.tieRulePlain.isNotBlank()) {
+                                    "WHAT IF THERE'S A TIE? ${blueprint.tieRulePlain}"
+                                } else {
+                                    "TIE-BREAKER: ${blueprint.tieBreakerSummary}"
+                                },
+                                style = typography.captionAccessible.copy(color = colors.textTelemetry)
+                            )
+                        }
+                    }
+
+                    // 3. Speed Intuition
+                    if (blueprint.speedIntuitionPlain.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.structuralSlateMuted)
+                                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "HOW FAST IS IT?",
+                                    style = typography.captionAccessible.copy(
+                                        color = colors.neonMint,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                Text(
+                                    text = blueprint.speedIntuitionPlain,
+                                    style = typography.storyCardBody.copy(color = colors.textPrimary)
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. Accessible Color + Symbol Visual Key (FlowRow wraps cleanly at 2.0x fontScale)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ColorKeyChip(color = colors.electricVioletBright, label = "Active Focus")
+                        ColorKeyChip(color = colors.coralFlame, label = "⇄ Changing")
+                        ColorKeyChip(color = colors.neonMint, label = "✓ Locked / Path")
+                        ColorKeyChip(color = colors.structuralSlateMuted, label = "Eliminated")
+                    }
+                }
+
+                TopicGuideTab.HOW_TO_USE -> {
+                    HowToUseSectionCard(
+                        badge = "WATCH",
+                        title = "Watch Step-by-Step",
+                        body = tutorial.watchTip,
+                        accent = colors.electricVioletBright
+                    )
+                    HowToUseSectionCard(
+                        badge = "TRY",
+                        title = "Try Your Own Input",
+                        body = "${tutorial.tryTouchTip}\n\n${tutorial.tryDockTip}",
+                        accent = colors.neonMint
+                    )
+                    HowToUseSectionCard(
+                        badge = "DECIDE",
+                        title = "You Decide the Next Step",
+                        body = tutorial.decideTip,
+                        accent = colors.coralFlame
+                    )
+
+                    if (hasDismissedModeTips) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.structuralSlate)
+                                .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
+                                .unravelAccessibleClick(
+                                    contentDescription = "Show inline mode tips again",
+                                    role = Role.Button,
+                                    onClick = onRestoreInlineModeTips
+                                )
+                                .padding(vertical = 12.dp, horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Show Inline Mode Tips Again",
+                                style = typography.pillLabelAccessible.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
+
+                TopicGuideTab.CS_BRIDGE -> {
+                    Text(
+                        text = "Ready to connect the everyday idea to computer science vocabulary and Kotlin code?",
+                        style = typography.storyCardBody.copy(color = colors.textTelemetry)
+                    )
+
+                    // Concept-to-CS Bridge Table
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        blueprint.bridgeTerms.forEach { term ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surfaceGlass)
+                                    .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "${term.everydayTerm}  →  ${term.csTerm}",
+                                        style = typography.storyCardHeadline.copy(
+                                            color = colors.neonMint,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                    Text(
+                                        text = term.plainMeaning,
+                                        style = typography.storyCardBody.copy(color = colors.textPrimary)
+                                    )
+                                    if (term.codeSnippetHint.isNotBlank()) {
+                                        Text(
+                                            text = term.codeSnippetHint,
+                                            style = typography.codeXRayBody.copy(color = colors.electricVioletBright)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Big-O Performance Summary demystified
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.structuralSlateMuted)
+                            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "BEST ${blueprint.algorithmId.timeComplexityBest}",
+                                    style = typography.captionAccessible.copy(color = colors.neonMint, fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "WORST ${blueprint.algorithmId.timeComplexityWorst}",
+                                    style = typography.captionAccessible.copy(color = colors.coralFlame, fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "SPACE ${blueprint.algorithmId.spaceComplexity}",
+                                    style = typography.captionAccessible.copy(color = colors.electricVioletBright, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            Text(
+                                text = blueprint.worstCaseTrigger,
+                                style = typography.captionAccessible.copy(color = colors.textTelemetry)
+                            )
+                        }
+                    }
+
+                    // 1-Tap Code Drawer Launcher
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.electricVioletBright)
+                            .unravelAccessibleClick(
+                                contentDescription = "Open step-by-step code drawer",
+                                role = Role.Button,
+                                onClick = onOpenCodeDrawer
+                            )
+                            .padding(vertical = 12.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Open Step-by-Step Code Drawer",
+                            style = typography.pillLabelAccessible.copy(
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Action Footer (>= 48.dp touch targets)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,13 +454,17 @@ fun ConceptBlueprintSheet(
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.structuralSlate)
                         .border(1.dp, colors.coralFlame.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                        .clickable { onLoadWorstCase() }
-                        .padding(vertical = 12.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Try a tough stress-test puzzle",
+                            role = Role.Button,
+                            onClick = onLoadWorstCase
+                        )
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Try Worst-Case",
-                        style = typography.labelMedium.copy(color = colors.coralFlame, fontWeight = FontWeight.Bold)
+                        text = if (isEveryday) "Try Tough Case" else "Try Worst-Case",
+                        style = typography.pillLabelAccessible.copy(color = colors.coralFlame, fontWeight = FontWeight.Bold)
                     )
                 }
                 Box(
@@ -203,16 +472,50 @@ fun ConceptBlueprintSheet(
                         .weight(1.2f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.neonMint)
-                        .clickable { onDismiss() }
-                        .padding(vertical = 12.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Close guide and return to visual sandbox",
+                            role = Role.Button,
+                            onClick = onDismiss
+                        )
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Start Guided Steps",
-                        style = typography.labelMedium.copy(color = colors.canvasVoid, fontWeight = FontWeight.Bold)
+                        style = typography.pillLabelAccessible.copy(color = colors.canvasVoid, fontWeight = FontWeight.Bold)
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HowToUseSectionCard(
+    badge: String,
+    title: String,
+    body: String,
+    accent: Color
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceGlass)
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "$badge · $title",
+                style = typography.captionAccessible.copy(color = accent, fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = body,
+                style = typography.storyCardBody.copy(color = colors.textPrimary)
+            )
         }
     }
 }
@@ -223,18 +526,18 @@ private fun ColorKeyChip(color: Color, label: String) {
     val typography = UnravelTheme.typography
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(10.dp)
                 .clip(CircleShape)
                 .background(color)
                 .border(0.5.dp, colors.surfaceGlassBorder, CircleShape)
         )
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(color = colors.textTelemetry, fontSize = 9.sp)
+            style = typography.captionAccessible.copy(color = colors.textTelemetry)
         )
     }
 }
@@ -320,13 +623,15 @@ private fun ProceduralInvariantDiagram(
 }
 
 /**
- * 1-line dismissible mode orientation strip explaining `LEARN`, `BUILD`, or `PREDICT` (WP-74).
+ * 1-line dismissible mode orientation strip (WP-74 / WP-95).
+ * Always restorable from [TopicGuideSheet] Tab 2 ("Show Inline Mode Tips Again").
  */
 @Composable
 fun ModePurposeBanner(
     mode: SandboxMode,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -334,23 +639,35 @@ fun ModePurposeBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(colors.electricVioletDeep.copy(alpha = 0.25f))
-            .border(1.dp, colors.electricVioletBright.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .border(1.dp, colors.electricVioletBright.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = "${mode.displayLabel}: ${mode.modeDescription}",
-            style = typography.hudMicroLabel.copy(color = colors.textPrimary, fontSize = 10.sp),
+            text = "${mode.labelForLens(lens)}: ${mode.descriptionForLens(lens)}",
+            style = typography.captionAccessible.copy(color = colors.textPrimary),
             modifier = Modifier.weight(1f)
         )
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(
-            text = "✕",
-            style = typography.hudMicroLabel.copy(color = colors.textTelemetry, fontWeight = FontWeight.Bold),
-            modifier = Modifier.clickable { onDismiss() }
-        )
+        Spacer(modifier = Modifier.size(4.dp))
+        Box(
+            modifier = Modifier
+                .unravelAccessibleClick(
+                    contentDescription = "Dismiss inline mode tip",
+                    role = Role.Button,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "✕",
+                style = typography.pillLabelAccessible.copy(
+                    color = colors.textTelemetry,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
     }
 }

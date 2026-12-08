@@ -2,7 +2,6 @@ package com.unravel.feature.sandbox.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,16 +20,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.sandbox.model.BuildGridTool
 import com.unravel.feature.sandbox.model.SandboxIntent
 import com.unravel.feature.sandbox.model.SandboxUiState
+import com.unravel.feature.sandbox.model.TopicGuideTab
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -65,6 +68,38 @@ object BuildPresetLabeler {
             InputPreset.DUPLICATES -> "Swamp · Weight 3x"
         }
     }
+
+    fun labelFor(category: SandboxCategory, preset: InputPreset, lens: ExperienceLens): String =
+        if (lens == ExperienceLens.TECHNICAL_CODE) {
+            labelFor(category, preset)
+        } else {
+            when (category) {
+                SandboxCategory.ARRAY_POINTER -> when (preset) {
+                    InputPreset.RANDOM -> "Mixed"
+                    InputPreset.NEARLY_SORTED -> "Almost Ordered"
+                    InputPreset.REVERSED -> "Backwards · Hardest"
+                    InputPreset.DUPLICATES -> "Repeated Numbers"
+                }
+                SandboxCategory.HIERARCHICAL_TREE -> when (preset) {
+                    InputPreset.RANDOM -> "Balanced"
+                    InputPreset.NEARLY_SORTED -> "In Order · Tall Line"
+                    InputPreset.REVERSED -> "Zig-Zag · Double Tilt"
+                    InputPreset.DUPLICATES -> "Standard Set"
+                }
+                SandboxCategory.LINKED_STACK_QUEUE -> when (preset) {
+                    InputPreset.RANDOM -> "Standard Chain"
+                    InputPreset.NEARLY_SORTED -> "Early Loop"
+                    InputPreset.REVERSED -> "No Loop · Open End"
+                    InputPreset.DUPLICATES -> "Late Loop"
+                }
+                SandboxCategory.SPATIAL_GRID_GRAPH -> when (preset) {
+                    InputPreset.RANDOM -> "Wall Barrier"
+                    InputPreset.NEARLY_SORTED -> "Open Field"
+                    InputPreset.REVERSED -> "U-Wall Trap"
+                    InputPreset.DUPLICATES -> "Mud · 3x Cost"
+                }
+            }
+        }
 }
 
 /**
@@ -115,7 +150,7 @@ fun BuildModeWorkbenchDock(
                 InputPreset.entries.forEach { preset ->
                     val isSelected = preset == state.activePreset
                     WorkbenchChip(
-                        label = BuildPresetLabeler.labelFor(state.category, preset),
+                        label = BuildPresetLabeler.labelFor(state.category, preset, state.experienceLens),
                         selected = isSelected,
                         onClick = { onIntent(SandboxIntent.ResetDataset(preset)) }
                     )
@@ -151,7 +186,7 @@ fun BuildModeWorkbenchDock(
                             }
                             Text(
                                 text = "Tap node to delete",
-                                style = typography.hudMicroLabel.copy(color = colors.textTelemetry, fontSize = 9.sp)
+                                style = typography.captionAccessible.copy(color = colors.textTelemetry)
                             )
                         }
                         SandboxCategory.LINKED_STACK_QUEUE -> {
@@ -176,21 +211,47 @@ fun BuildModeWorkbenchDock(
                     }
                 }
 
+                // Contextual [?] How-to-Use help button (>= 48.dp hit target, jumps straight to Guide Tab 2)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.electricVioletDeep.copy(alpha = 0.35f))
+                        .border(1.dp, colors.electricVioletBright, RoundedCornerShape(10.dp))
+                        .unravelAccessibleClick(
+                            contentDescription = "How Try mode works",
+                            role = Role.Button,
+                            onClick = { onIntent(SandboxIntent.OpenTopicGuide(TopicGuideTab.HOW_TO_USE)) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "?",
+                        style = typography.pillLabelAccessible.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+
                 // Primary NeonMint CTA: Commit & Unravel
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.neonMint)
-                        .clickable { onIntent(SandboxIntent.CommitBuildAndUnravel) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Run step-by-step animation with your custom input",
+                            role = Role.Button,
+                            onClick = { onIntent(SandboxIntent.CommitBuildAndUnravel) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "▶ Unravel",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.canvasVoid,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }
@@ -213,15 +274,20 @@ private fun WorkbenchChip(
             .clip(shape)
             .background(if (selected) colors.electricVioletDeep else colors.structuralSlateMuted)
             .border(1.dp, if (selected) colors.electricVioletBright else colors.surfaceGlassBorder, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .unravelAccessibleClick(
+                contentDescription = label,
+                role = Role.Tab,
+                stateDescription = if (selected) "Selected" else "Not selected",
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = if (selected) colors.textPrimary else colors.textTelemetry,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 10.sp
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             maxLines = 1
         )
@@ -241,15 +307,19 @@ private fun WorkbenchActionPill(
             .clip(shape)
             .background(colors.structuralSlate)
             .border(1.dp, colors.surfaceGlassBorder, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .unravelAccessibleClick(
+                contentDescription = label,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp
+                fontWeight = FontWeight.SemiBold
             ),
             maxLines = 1
         )

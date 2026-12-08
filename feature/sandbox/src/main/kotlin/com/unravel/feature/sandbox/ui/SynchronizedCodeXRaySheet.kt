@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,10 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelSyntaxHighlighter
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmCodeSpec
@@ -102,7 +103,8 @@ fun LiveCodeTraceSheet(
     onLanguageModeChange: (CodeLanguageMode) -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    onHideCode: (() -> Unit)? = null
 ) {
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
     val colors = UnravelTheme.colors
@@ -156,7 +158,12 @@ fun LiveCodeTraceSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded }
+                    .unravelAccessibleClick(
+                        contentDescription = if (isExpanded) "Collapse live code trace" else "Expand live code trace",
+                        role = Role.Button,
+                        stateDescription = if (isExpanded) "Expanded" else "Collapsed",
+                        onClick = { isExpanded = !isExpanded }
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -181,7 +188,7 @@ fun LiveCodeTraceSheet(
                 if (!isExpanded && peekAnnotated != null) {
                     Text(
                         text = peekAnnotated,
-                        style = typography.codeXRayBody.copy(color = colors.textPrimary, fontSize = 11.sp),
+                        style = typography.codeXRayBody.copy(color = colors.textPrimary, fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -209,6 +216,26 @@ fun LiveCodeTraceSheet(
                         selected = languageMode == CodeLanguageMode.KOTLIN,
                         onClick = { onLanguageModeChange(CodeLanguageMode.KOTLIN) }
                     )
+                }
+
+                if (onHideCode != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.structuralSlateMuted)
+                            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
+                            .unravelAccessibleClick(
+                                contentDescription = "Hide code drawer and return to visual focus",
+                                role = Role.Button,
+                                onClick = onHideCode
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Hide",
+                            style = typography.pillLabelAccessible.copy(color = colors.textTelemetry)
+                        )
+                    }
                 }
 
                 val chevronRotation by animateFloatAsState(
@@ -354,16 +381,20 @@ private fun LanguageTogglePill(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) colors.electricVioletBright else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .unravelAccessibleClick(
+                contentDescription = if (label == "PLAIN") "Step recipe plain logic mode" else "Kotlin code mode",
+                role = Role.Tab,
+                stateDescription = if (selected) "Selected" else "Not selected",
+                onClick = onClick
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            style = typography.hudMicroLabel.copy(
+            style = typography.pillLabelAccessible.copy(
                 color = if (selected) colors.textPrimary else colors.textTelemetry,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 9.sp
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         )
     }

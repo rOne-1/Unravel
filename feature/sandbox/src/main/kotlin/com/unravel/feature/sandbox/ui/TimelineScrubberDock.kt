@@ -5,8 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
@@ -33,13 +30,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.unravel.core.canvasrenderer.haptics.LocalHapticEngine
+import com.unravel.core.designsystem.accessibility.LocalHapticsEnabled
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.HapticCue
 import dev.chrisbanes.haze.HazeInput
@@ -66,6 +65,7 @@ fun TimelineScrubberDock(
     hazeState: HazeState? = null
 ) {
     val hapticEngine = LocalHapticEngine.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
     val glass = UnravelTheme.glass
@@ -102,7 +102,7 @@ fun TimelineScrubberDock(
                 onValueChange = { newValue ->
                     val rounded = newValue.roundToInt().coerceIn(0, totalSteps - 1)
                     if (rounded != lastReportedStep) {
-                        hapticEngine.performHaptic(HapticCue.TICK)
+                        if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
                         lastReportedStep = rounded
                         onSeekToStep(rounded)
                     }
@@ -138,7 +138,7 @@ fun TimelineScrubberDock(
                 ) {
                     Text(
                         text = "STEP $currentStepText/$totalStepsText",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.captionAccessible.copy(
                             color = colors.neonMint,
                             fontWeight = FontWeight.Bold
                         )
@@ -153,20 +153,21 @@ fun TimelineScrubberDock(
                     val canStepBack = currentStep > 0
                     val canStepForward = currentStep < totalSteps - 1
 
-                    // Step Backward (-1)
+                    // Step Backward (-1) (>= 48.dp touch bounds via unravelAccessibleClick)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (canStepBack) colors.structuralSlate else colors.structuralSlateMuted)
-                            .clickable(
+                            .unravelAccessibleClick(
+                                contentDescription = "Previous step",
+                                role = Role.Button,
                                 enabled = canStepBack,
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                hapticEngine.performHaptic(HapticCue.TICK)
-                                onStepBackward()
-                            },
+                                onClick = {
+                                    if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
+                                    onStepBackward()
+                                }
+                            )
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (canStepBack) colors.structuralSlate else colors.structuralSlateMuted),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.size(16.dp)) {
@@ -196,17 +197,19 @@ fun TimelineScrubberDock(
 
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .unravelAccessibleClick(
+                                contentDescription = if (isPlaying) "Pause animation" else "Play animation",
+                                role = Role.Button,
+                                stateDescription = if (isPlaying) "Playing" else "Paused",
+                                onClick = {
+                                    if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
+                                    onPlayPauseToggle()
+                                }
+                            )
+                            .size(48.dp)
                             .scale(playButtonScale)
                             .clip(CircleShape)
-                            .background(colors.neonMint)
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                hapticEngine.performHaptic(HapticCue.TICK)
-                                onPlayPauseToggle()
-                            },
+                            .background(colors.neonMint),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.size(18.dp)) {
@@ -238,20 +241,21 @@ fun TimelineScrubberDock(
                         }
                     }
 
-                    // Step Forward (+1)
+                    // Step Forward (+1) (>= 48.dp touch bounds via unravelAccessibleClick)
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (canStepForward) colors.structuralSlate else colors.structuralSlateMuted)
-                            .clickable(
+                            .unravelAccessibleClick(
+                                contentDescription = "Next step",
+                                role = Role.Button,
                                 enabled = canStepForward,
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                hapticEngine.performHaptic(HapticCue.TICK)
-                                onStepForward()
-                            },
+                                onClick = {
+                                    if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
+                                    onStepForward()
+                                }
+                            )
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (canStepForward) colors.structuralSlate else colors.structuralSlateMuted),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.size(16.dp)) {
@@ -280,20 +284,22 @@ fun TimelineScrubberDock(
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.structuralSlate)
                         .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) {
-                            hapticEngine.performHaptic(HapticCue.TICK)
-                            val currentIndex = speeds.indexOf(playbackSpeed).let { if (it >= 0) it else 2 }
-                            val nextSpeed = speeds[(currentIndex + 1) % speeds.size]
-                            onSpeedChange(nextSpeed)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .unravelAccessibleClick(
+                            contentDescription = "Playback speed ${playbackSpeed}x. Tap to change speed.",
+                            role = Role.Button,
+                            onClick = {
+                                if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
+                                val currentIndex = speeds.indexOf(playbackSpeed).let { if (it >= 0) it else 2 }
+                                val nextSpeed = speeds[(currentIndex + 1) % speeds.size]
+                                onSpeedChange(nextSpeed)
+                            }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "${playbackSpeed}x",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
