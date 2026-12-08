@@ -239,4 +239,36 @@ class NavigationIntegrationTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    @DisplayName("WP-86: Direct Skill Map node tap (resumeSession = false) opens Step 0 while Jump Back In (resumeSession = true) restores saved step")
+    fun testSandboxRouteResumeSessionForwarding() = runTest(testDispatcher) {
+        val savedStep = 6
+        fakeSessionRepo.saveActiveSession(
+            ActiveSessionPreferences(
+                algorithmId = AlgorithmId.BUBBLE_SORT.id,
+                stepIndex = savedStep
+            )
+        )
+
+        val directNodeRoute = SandboxRoute(algorithmId = AlgorithmId.BUBBLE_SORT.id, resumeSession = false)
+        val directVm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BUBBLE_SORT,
+            sessionRepository = fakeSessionRepo,
+            dispatcher = testDispatcher,
+            skillNodeDao = fakeDao,
+            resumeSession = directNodeRoute.resumeSession
+        )
+        assertEquals(0, directVm.uiState.value.currentFrameIndex, "Direct node tap (resumeSession = false) must start cleanly at Step 0")
+
+        val resumeBannerRoute = SandboxRoute(algorithmId = AlgorithmId.BUBBLE_SORT.id, resumeSession = true)
+        val resumeVm = SandboxViewModel(
+            initialAlgorithmId = AlgorithmId.BUBBLE_SORT,
+            sessionRepository = fakeSessionRepo,
+            dispatcher = testDispatcher,
+            skillNodeDao = fakeDao,
+            resumeSession = resumeBannerRoute.resumeSession
+        )
+        assertEquals(savedStep, resumeVm.uiState.value.currentFrameIndex, "Jump Back In (resumeSession = true) must restore saved step $savedStep")
+    }
 }

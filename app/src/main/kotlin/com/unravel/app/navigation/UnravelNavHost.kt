@@ -119,7 +119,8 @@ fun UnravelNavHost(
                             return SandboxViewModel(
                                 initialAlgorithmId = algorithmIdEnum,
                                 sessionRepository = effectiveSessionRepo,
-                                skillNodeDao = effectiveDao
+                                skillNodeDao = effectiveDao,
+                                resumeSession = route.resumeSession
                             ) as T
                         }
                     }
