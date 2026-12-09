@@ -385,18 +385,24 @@ private fun SandboxZone1TopBar(
             if (onNavigateBack != null) {
                 Box(
                     modifier = Modifier
+                        .size(48.dp)
                         .unravelAccessibleClick(
                             contentDescription = "Navigate back to Learning Path",
                             role = Role.Button,
                             onClick = onNavigateBack
-                        )
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceGlass)
-                        .border(1.dp, colors.surfaceGlassBorder, CircleShape),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "←", color = colors.textPrimary, fontSize = 16.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceGlass)
+                            .border(1.dp, colors.surfaceGlassBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "←", color = colors.textPrimary, fontSize = 16.sp)
+                    }
                 }
             }
 

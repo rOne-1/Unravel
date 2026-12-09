@@ -197,35 +197,41 @@ fun JumpBackInBanner(
                                 text = formatElapsedTime(session.timestampEpochMs),
                                 style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
                             )
-                            // Dismiss close button (>= 48.dp hit target via unravelAccessibleClick)
+                            // Dismiss close button (rendered 48.dp touch box centering 32.dp visual circle)
                             Box(
                                 modifier = Modifier
+                                    .size(48.dp)
                                     .unravelAccessibleClick(
                                         contentDescription = "Dismiss jump back in banner",
                                         role = Role.Button,
                                         onClick = onDismissClick
-                                    )
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.structuralSlateMuted),
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Canvas(modifier = Modifier.size(9.dp)) {
-                                    val strokeW = 1.6.dp.toPx()
-                                    drawLine(
-                                        color = colors.textTelemetry,
-                                        start = Offset(0f, 0f),
-                                        end = Offset(size.width, size.height),
-                                        strokeWidth = strokeW,
-                                        cap = StrokeCap.Round
-                                    )
-                                    drawLine(
-                                        color = colors.textTelemetry,
-                                        start = Offset(size.width, 0f),
-                                        end = Offset(0f, size.height),
-                                        strokeWidth = strokeW,
-                                        cap = StrokeCap.Round
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.structuralSlateMuted),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.size(9.dp)) {
+                                        val strokeW = 1.6.dp.toPx()
+                                        drawLine(
+                                            color = colors.textTelemetry,
+                                            start = Offset(0f, 0f),
+                                            end = Offset(size.width, size.height),
+                                            strokeWidth = strokeW,
+                                            cap = StrokeCap.Round
+                                        )
+                                        drawLine(
+                                            color = colors.textTelemetry,
+                                            start = Offset(size.width, 0f),
+                                            end = Offset(0f, size.height),
+                                            strokeWidth = strokeW,
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
                                 }
                             }
                         }

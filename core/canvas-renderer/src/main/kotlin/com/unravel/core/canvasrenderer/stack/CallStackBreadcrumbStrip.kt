@@ -2,14 +2,13 @@ package com.unravel.core.canvasrenderer.stack
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,9 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.CanvasVoid
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.CallStackFrame
@@ -107,7 +108,7 @@ fun CallStackBreadcrumbStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .heightIn(min = 48.dp)
             .clip(stripShape)
             .background(colors.surfaceGlass)
             .border(1.dp, colors.surfaceGlassBorder, stripShape)
@@ -158,25 +159,34 @@ fun CallStackBreadcrumbStrip(
             }
         }
 
-        // Right-anchored tappable [DEPTH X/Y] badge with inspector popover
+        // Right-anchored tappable [DEPTH X/Y] badge with inspector popover (>= 48.dp rendered touch bounds)
         Box {
             val badgeShape = RoundedCornerShape(6.dp)
             Box(
-                modifier = Modifier
-                    .clip(badgeShape)
-                    .background(colors.structuralSlate)
-                    .border(1.dp, colors.electricVioletBright.copy(alpha = 0.7f), badgeShape)
-                    .clickable { popoverExpanded = !popoverExpanded }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = Modifier.unravelAccessibleClick(
+                    contentDescription = "Inspect active call stack, $depthLabel",
+                    role = Role.Button,
+                    stateDescription = if (popoverExpanded) "Expanded" else "Collapsed",
+                    onClick = { popoverExpanded = !popoverExpanded }
+                ),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = depthLabel,
-                    style = typography.hudMicroLabel.copy(
-                        color = if (callStack.size >= 8) colors.coralFlame else colors.neonMint,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(badgeShape)
+                        .background(colors.structuralSlate)
+                        .border(1.dp, colors.electricVioletBright.copy(alpha = 0.7f), badgeShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = depthLabel,
+                        style = typography.hudMicroLabel.copy(
+                            color = if (callStack.size >= 8) colors.coralFlame else colors.neonMint,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
 
             DropdownMenu(

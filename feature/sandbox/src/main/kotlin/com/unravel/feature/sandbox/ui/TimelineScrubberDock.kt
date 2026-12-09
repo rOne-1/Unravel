@@ -153,9 +153,10 @@ fun TimelineScrubberDock(
                     val canStepBack = currentStep > 0
                     val canStepForward = currentStep < totalSteps - 1
 
-                    // Step Backward (-1) (>= 48.dp touch bounds via unravelAccessibleClick)
+                    // Step Backward (-1) (rendered 48.dp touch box centering 38.dp visual circle)
                     Box(
                         modifier = Modifier
+                            .size(48.dp)
                             .unravelAccessibleClick(
                                 contentDescription = "Previous step",
                                 role = Role.Button,
@@ -164,27 +165,32 @@ fun TimelineScrubberDock(
                                     if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
                                     onStepBackward()
                                 }
-                            )
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(if (canStepBack) colors.structuralSlate else colors.structuralSlateMuted),
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.size(16.dp)) {
-                            val iconColor = if (canStepBack) colors.textPrimary else colors.textTelemetry
-                            // Vertical bar + left-pointing triangle
-                            drawRect(
-                                color = iconColor,
-                                topLeft = Offset(0f, 2.dp.toPx()),
-                                size = Size(2.5.dp.toPx(), size.height - 4.dp.toPx())
-                            )
-                            val triangle = Path().apply {
-                                moveTo(size.width, 2.dp.toPx())
-                                lineTo(4.dp.toPx(), size.height / 2f)
-                                lineTo(size.width, size.height - 2.dp.toPx())
-                                close()
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (canStepBack) colors.structuralSlate else colors.structuralSlateMuted),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.size(16.dp)) {
+                                val iconColor = if (canStepBack) colors.textPrimary else colors.textTelemetry
+                                // Vertical bar + left-pointing triangle
+                                drawRect(
+                                    color = iconColor,
+                                    topLeft = Offset(0f, 2.dp.toPx()),
+                                    size = Size(2.5.dp.toPx(), size.height - 4.dp.toPx())
+                                )
+                                val triangle = Path().apply {
+                                    moveTo(size.width, 2.dp.toPx())
+                                    lineTo(4.dp.toPx(), size.height / 2f)
+                                    lineTo(size.width, size.height - 2.dp.toPx())
+                                    close()
+                                }
+                                drawPath(triangle, color = iconColor, style = Fill)
                             }
-                            drawPath(triangle, color = iconColor, style = Fill)
                         }
                     }
 
@@ -241,9 +247,10 @@ fun TimelineScrubberDock(
                         }
                     }
 
-                    // Step Forward (+1) (>= 48.dp touch bounds via unravelAccessibleClick)
+                    // Step Forward (+1) (rendered 48.dp touch box centering 38.dp visual circle)
                     Box(
                         modifier = Modifier
+                            .size(48.dp)
                             .unravelAccessibleClick(
                                 contentDescription = "Next step",
                                 role = Role.Button,
@@ -252,27 +259,32 @@ fun TimelineScrubberDock(
                                     if (hapticsEnabled) hapticEngine.performHaptic(HapticCue.TICK)
                                     onStepForward()
                                 }
-                            )
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(if (canStepForward) colors.structuralSlate else colors.structuralSlateMuted),
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.size(16.dp)) {
-                            val iconColor = if (canStepForward) colors.textPrimary else colors.textTelemetry
-                            // Right-pointing triangle + vertical bar
-                            val triangle = Path().apply {
-                                moveTo(0f, 2.dp.toPx())
-                                lineTo(size.width - 4.dp.toPx(), size.height / 2f)
-                                lineTo(0f, size.height - 2.dp.toPx())
-                                close()
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (canStepForward) colors.structuralSlate else colors.structuralSlateMuted),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.size(16.dp)) {
+                                val iconColor = if (canStepForward) colors.textPrimary else colors.textTelemetry
+                                // Right-pointing triangle + vertical bar
+                                val triangle = Path().apply {
+                                    moveTo(0f, 2.dp.toPx())
+                                    lineTo(size.width - 4.dp.toPx(), size.height / 2f)
+                                    lineTo(0f, size.height - 2.dp.toPx())
+                                    close()
+                                }
+                                drawPath(triangle, color = iconColor, style = Fill)
+                                drawRect(
+                                    color = iconColor,
+                                    topLeft = Offset(size.width - 2.5.dp.toPx(), 2.dp.toPx()),
+                                    size = Size(2.5.dp.toPx(), size.height - 4.dp.toPx())
+                                )
                             }
-                            drawPath(triangle, color = iconColor, style = Fill)
-                            drawRect(
-                                color = iconColor,
-                                topLeft = Offset(size.width - 2.5.dp.toPx(), 2.dp.toPx()),
-                                size = Size(2.5.dp.toPx(), size.height - 4.dp.toPx())
-                            )
                         }
                     }
                 }
