@@ -2,6 +2,7 @@ package com.unravel.feature.skillmap.model
 
 import androidx.compose.runtime.Immutable
 import com.unravel.core.database.model.ActiveSessionPreferences
+import com.unravel.core.engine.model.ExperienceLens
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -90,5 +91,10 @@ data class SkillMapUiState(
     val hasCompletedOnboarding: Boolean = false,
     val freeExplorationUnlocked: Boolean = false,
     val lockedNodeToast: LockedNodeToast? = null,
-    val pulsingLockedNodeId: String? = null
+    val pulsingLockedNodeId: String? = null,
+    val experienceLens: ExperienceLens = ExperienceLens.EVERYDAY,
+    val calmMotionEnabled: Boolean = false,
+    val colorBlindSymbolsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val isAccessibilitySheetVisible: Boolean = false
 )

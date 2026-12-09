@@ -3,7 +3,6 @@ package com.unravel.feature.skillmap.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -32,9 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 
 /**
@@ -80,7 +83,9 @@ fun FirstLaunchOnboardingSheet(
     onBeginFirstConcept: () -> Unit,
     onUnlockAllAndExplore: () -> Unit,
     onSkip: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isEverydayLens: Boolean = true,
+    onSelectEverydayLens: (Boolean) -> Unit = {}
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -99,10 +104,11 @@ fun FirstLaunchOnboardingSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top bar: Eyebrow + Skip
+            // Top bar: Eyebrow + Skip (>= 48.dp touch target)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -110,26 +116,34 @@ fun FirstLaunchOnboardingSheet(
             ) {
                 Text(
                     text = slide.eyebrow,
-                    style = typography.hudMicroLabel.copy(
+                    style = typography.captionAccessible.copy(
                         color = colors.neonMint,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.8.sp
                     )
                 )
-                Text(
-                    text = "SKIP",
-                    style = typography.hudMicroLabel.copy(
-                        color = colors.textTelemetry,
-                        fontWeight = FontWeight.SemiBold
-                    ),
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSkip() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                        .unravelAccessibleClick(
+                            contentDescription = "Skip welcome tour",
+                            role = Role.Button,
+                            onClick = onSkip
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Skip",
+                        style = typography.pillLabelAccessible.copy(
+                            color = colors.textTelemetry,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                }
             }
 
-            // Visual Header per Slide
+            // Visual Header per Slide (Slide 2 includes interactive Explanation Style Picker)
             when (currentSlide) {
                 0 -> SplitRibbonVisualCard(
                     violet = colors.electricVioletBright,
@@ -138,7 +152,13 @@ fun FirstLaunchOnboardingSheet(
                     surface = colors.surfaceGlass,
                     border = colors.surfaceGlassBorder
                 )
-                1 -> ThreeModesVisualCard()
+                1 -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThreeModesVisualCard()
+                    OnboardingStylePicker(
+                        isEverydayLens = isEverydayLens,
+                        onSelectEverydayLens = onSelectEverydayLens
+                    )
+                }
                 else -> ClusterZeroOnePreviewCard()
             }
 
@@ -161,7 +181,7 @@ fun FirstLaunchOnboardingSheet(
                 )
             }
 
-            // Slide Indicator Dots
+            // Slide Indicator Dots (accessible >= 48.dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
@@ -170,18 +190,27 @@ fun FirstLaunchOnboardingSheet(
                 slides.forEachIndexed { idx, _ ->
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(if (idx == currentSlide) 10.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (idx == currentSlide) colors.neonMint else colors.structuralSlateMuted
-                            )
-                            .clickable { currentSlide = idx }
-                    )
+                            .unravelAccessibleClick(
+                                contentDescription = "Go to tour slide ${idx + 1} of ${slides.size}",
+                                role = Role.Tab,
+                                stateDescription = if (idx == currentSlide) "Current slide" else "Slide ${idx + 1}",
+                                onClick = { currentSlide = idx }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (idx == currentSlide) 10.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (idx == currentSlide) colors.neonMint else colors.structuralSlateMuted
+                                )
+                        )
+                    }
                 }
             }
 
-            // Action Footer
+            // Action Footer (>= 48.dp touch targets)
             if (currentSlide < slides.lastIndex) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -194,16 +223,19 @@ fun FirstLaunchOnboardingSheet(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colors.surfaceGlass)
                                 .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
-                                .clickable { currentSlide -= 1 }
+                                .unravelAccessibleClick(
+                                    contentDescription = "Previous slide",
+                                    role = Role.Button,
+                                    onClick = { currentSlide -= 1 }
+                                )
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "← Back",
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.pillLabelAccessible.copy(
                                     color = colors.textPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             )
                         }
@@ -213,16 +245,19 @@ fun FirstLaunchOnboardingSheet(
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.electricVioletBright)
-                            .clickable { currentSlide += 1 }
+                            .unravelAccessibleClick(
+                                contentDescription = "Next slide",
+                                role = Role.Button,
+                                onClick = { currentSlide += 1 }
+                            )
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Next →",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontWeight = FontWeight.Bold
                             )
                         )
                     }
@@ -237,16 +272,19 @@ fun FirstLaunchOnboardingSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.neonMint)
-                            .clickable { onBeginFirstConcept() }
+                            .unravelAccessibleClick(
+                                contentDescription = "Begin first concept Two Pointers",
+                                role = Role.Button,
+                                onClick = onBeginFirstConcept
+                            )
                             .padding(vertical = 13.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Begin First Concept →",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.canvasVoid,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontWeight = FontWeight.Bold
                             )
                         )
                     }
@@ -256,16 +294,19 @@ fun FirstLaunchOnboardingSheet(
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surfaceGlass)
                             .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
-                            .clickable { onUnlockAllAndExplore() }
-                            .padding(vertical = 11.dp),
+                            .unravelAccessibleClick(
+                                contentDescription = "Unlock all 14 topics for free exploration",
+                                role = Role.Button,
+                                onClick = onUnlockAllAndExplore
+                            )
+                            .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "🔓 Unlock All Nodes (Free Explore)",
-                            style = typography.hudMicroLabel.copy(
+                            text = "🔓 Unlock All Topics (Free Explore)",
+                            style = typography.pillLabelAccessible.copy(
                                 color = colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp
+                                fontWeight = FontWeight.SemiBold
                             )
                         )
                     }
@@ -388,6 +429,68 @@ private fun ModeSummaryTile(
                 fontSize = 10.sp
             )
         )
+    }
+}
+
+@Composable
+private fun OnboardingStylePicker(
+    isEverydayLens: Boolean,
+    onSelectEverydayLens: (Boolean) -> Unit
+) {
+    val colors = UnravelTheme.colors
+    val typography = UnravelTheme.typography
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "CHOOSE YOUR EXPLANATION STYLE (CHANGE ANYTIME IN [Aa])",
+            style = typography.captionAccessible.copy(
+                color = colors.electricVioletBright,
+                fontWeight = FontWeight.Bold
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                Triple(true, "Everyday English", "No coding needed · Recommended"),
+                Triple(false, "Technical & Code", "CS terms, Big-O & live code")
+            ).forEach { (everyday, title, subtitle) ->
+                val selected = isEverydayLens == everyday
+                val shape = RoundedCornerShape(10.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(if (selected) colors.electricVioletDeep else colors.surfaceGlass)
+                        .border(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) colors.neonMint else colors.surfaceGlassBorder,
+                            shape
+                        )
+                        .unravelAccessibleClick(
+                            contentDescription = "$title: $subtitle",
+                            role = Role.Tab,
+                            stateDescription = if (selected) "Selected" else "Not selected",
+                            onClick = { onSelectEverydayLens(everyday) }
+                        )
+                        .padding(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = typography.pillLabelAccessible.copy(
+                                color = if (selected) colors.textPrimary else colors.textTelemetry,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = subtitle,
+                            style = typography.captionAccessible.copy(color = colors.textTelemetry)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":core:design-system"))
     implementation(project(":core:canvas-renderer"))
     implementation(project(":core:dsa-engine"))
+    implementation(project(":core:database"))
 
     implementation(libs.chrisbanes.haze)
     implementation(libs.chrisbanes.haze.materials)

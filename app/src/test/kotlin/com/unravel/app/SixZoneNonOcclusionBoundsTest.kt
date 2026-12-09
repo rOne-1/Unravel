@@ -62,12 +62,20 @@ class SixZoneNonOcclusionBoundsTest {
             .last()
         val treeState = bstLastFrame.structureState as VisualStructureState.HierarchyTreeState
 
+        for (fontScale in listOf(1.0f, 1.5f)) {
         for (codeExpanded in listOf(false, true)) {
-            val partition = partitionPortraitViewport(codeSheetExpanded = codeExpanded)
+            val scaledZone12 = 260f * (1f + (fontScale - 1f) * 0.5f)
+            val baseZone456 = if (codeExpanded) 960f else 580f
+            val scaledZone456 = baseZone456 * (1f + (fontScale - 1f) * 0.35f)
+            val partition = SixZoneFlexPartition(
+                zone12Rect = Rect(0f, 0f, 1080f, scaledZone12),
+                zone3Rect = Rect(0f, scaledZone12, 1080f, 2400f - scaledZone456),
+                zone456Rect = Rect(0f, 2400f - scaledZone456, 1080f, 2400f)
+            )
             val z3Top = partition.zone3Rect.top
             val z3W = partition.zone3Rect.width
             val z3H = partition.zone3Rect.height
-            assertTrue(z3H > 300f, "Zone 3 viewport must retain positive height")
+            assertTrue(z3H > 300f, "Zone 3 viewport must retain positive height at fontScale=$fontScale")
 
             // 1. ArrayPointerCanvas (primary + auxiliary merge staging row)
             val regions = ArrayCanvasLayoutCalculator.calculateVerticalRegions(
@@ -136,7 +144,8 @@ class SixZoneNonOcclusionBoundsTest {
                 gridMetrics.originX + gridMetrics.cellSize * gridMetrics.cols,
                 z3Top + gridMetrics.originY + gridMetrics.cellSize * gridMetrics.rows
             )
-            assertZeroIntersection(gridRect, partition, "SpatialGridGraphCanvas(expanded=$codeExpanded)")
+            assertZeroIntersection(gridRect, partition, "SpatialGridGraphCanvas(expanded=$codeExpanded, fontScale=$fontScale)")
+        }
         }
     }
 }

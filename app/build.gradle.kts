@@ -61,14 +61,14 @@ abstract class PackageBetaDistributionTask : DefaultTask() {
             outDir.mkdirs()
         }
 
-        val targetApk = File(outDir, "unravel-v0.8.0-beta.2.apk")
+        val targetApk = File(outDir, "unravel-v0.9.0-beta.3.apk")
         src.copyTo(targetApk, overwrite = true)
 
         val digest = MessageDigest.getInstance("SHA-256")
         val hashBytes = digest.digest(targetApk.readBytes())
         val sha256Hex = hashBytes.joinToString("") { byte -> "%02x".format(byte) }
 
-        val checksumFile = File(outDir, "unravel-v0.8.0-beta.2.apk.sha256")
+        val checksumFile = File(outDir, "unravel-v0.9.0-beta.3.apk.sha256")
         checksumFile.writeText("$sha256Hex  ${targetApk.name}\n")
 
         val sizeMb = targetApk.length().toDouble() / (1024 * 1024)
