@@ -128,11 +128,14 @@ object EverydayHumanLensMapper {
         challengePrompt = narrative.challengePrompt?.let { humanizeText(it, algorithmId) },
         challengeWrongHint = narrative.challengeWrongHint?.let { humanizeText(it, algorithmId) },
         canvasCallouts = narrative.canvasCallouts.map { callout ->
-            callout.copy(label = humanizeCalloutLabel(callout.label))
+            callout.copy(label = humanizeCalloutLabel(callout.label, algorithmId))
         }.toImmutableList()
     )
 
     private val arrIndexRegex = Regex("""arr\[([^\]]+)\]""")
+    private val sliceRangeRegex = Regex("""\[([^\[\].]+)\.\.([^\[\].]+)\]""")
+    private val bareRangeRegex = Regex("""\b([A-Za-z0-9_]+)\.\.([A-Za-z0-9_]+)\b""")
+    private val splitCompareRegex = Regex("""<\s*(\d+)\s+and\s+>=\s*(\d+)""")
     private val bfNegativeRegex = Regex("""BF\s*[:=]\s*-(\d+)""", RegexOption.IGNORE_CASE)
     private val bfPositiveRegex = Regex("""BF\s*[:=]\s*\+?(\d+)""", RegexOption.IGNORE_CASE)
     private val absBfRegex = Regex("""\|BF\|\s*<=\s*1""", RegexOption.IGNORE_CASE)
@@ -140,6 +143,58 @@ object EverydayHumanLensMapper {
     private val gPlusHRegex = Regex("""(\d+)\+(\d+)=(\d+)""")
     private val fghParenRegex = Regex("""\(g=(\d+),\s*h=(\d+),\s*f=(\d+)\)""")
     private val idxWordRegex = Regex("""\bidx\b""", RegexOption.IGNORE_CASE)
+    private val multiSpaceRegex = Regex("""\s{2,}""")
+
+    private fun humanizeBracketIndex(rawExpr: String): String {
+        val trimmed = rawExpr.trim()
+        if (trimmed.all { it.isDigit() }) {
+            return "spot $trimmed"
+        }
+        val compact = trimmed.replace(" ", "").lowercase()
+        return when (compact) {
+            "high" -> "the End spot"
+            "low" -> "the Start spot"
+            "mid" -> "the Middle spot"
+            "i", "left" -> "the Left spot"
+            "j", "right" -> "the Right spot"
+            "j+1" -> "the Next spot"
+            "i+1" -> "one spot after Left"
+            "high-1" -> "one spot before End"
+            "low+1" -> "one spot after Start"
+            "mid-1" -> "one spot before Middle"
+            "mid+1" -> "one spot after Middle"
+            "left+1" -> "one spot after Left"
+            "right-1" -> "one spot before Right"
+            "pivot" -> "the Divider spot"
+            "key" -> "the Card spot"
+            "min" -> "the Smallest spot"
+            else -> "the ${mapPointerName(trimmed)} spot"
+        }
+    }
+
+    private fun humanizeRangeEndpoint(rawEndpoint: String): String {
+        val trimmed = rawEndpoint.trim()
+        if (trimmed.all { it.isDigit() }) return trimmed
+        val compact = trimmed.replace(" ", "").lowercase()
+        return when (compact) {
+            "mid+1" -> "after Middle"
+            "mid-1" -> "before Middle"
+            "high-1" -> "before End"
+            "low+1" -> "after Start"
+            else -> mapPointerName(trimmed)
+        }
+    }
+
+    private fun ensureSentenceCapitalized(text: String): String {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val first = trimmed[0]
+        return if (first.isLetter() && first.isLowerCase()) {
+            first.uppercaseChar() + trimmed.substring(1)
+        } else {
+            trimmed
+        }
+    }
 
     /**
      * Converts any technical engine prose into warm, plain everyday English free of all JC-58 tokens.
@@ -185,8 +240,26 @@ object EverydayHumanLensMapper {
         text = text.replace("f = g + h", "total score (walked + left)")
         text = text.replace("f=g+h", "walked + left")
 
-        // 4. Array brackets, increments, decrements, Big-O, idx
-        text = arrIndexRegex.replace(text) { m -> "spot ${m.groupValues[1]}" }
+        // 4. Array brackets, slice ranges, increments, decrements, Big-O, idx
+        text = arrIndexRegex.replace(text) { m -> humanizeBracketIndex(m.groupValues[1]) }
+        text = sliceRangeRegex.replace(text) { m ->
+            val a = m.groupValues[1].trim()
+            val b = m.groupValues[2].trim()
+            if (a.all { it.isDigit() } && b.all { it.isDigit() }) {
+                "spots $a to $b"
+            } else {
+                "${humanizeRangeEndpoint(a)} to ${humanizeRangeEndpoint(b)}"
+            }
+        }
+        text = bareRangeRegex.replace(text) { m ->
+            val a = m.groupValues[1].trim()
+            val b = m.groupValues[2].trim()
+            if (a.all { it.isDigit() } && b.all { it.isDigit() }) {
+                "spots $a to $b"
+            } else {
+                "${humanizeRangeEndpoint(a)} to ${humanizeRangeEndpoint(b)}"
+            }
+        }
         text = text.replace("left++", "move Left right")
         text = text.replace("right--", "move Right left")
         text = text.replace("i++", "move Left right")
@@ -206,20 +279,33 @@ object EverydayHumanLensMapper {
             }
         }
 
-        // 5. Algorithm-contextual cleanup (Pivot -> Divider in QuickSort)
+        // 5. Symbolic comparison operators in prose -> natural English words (WP-101 / JC-65)
+        text = splitCompareRegex.replace(text) { m ->
+            "smaller than ${m.groupValues[1]} and ${m.groupValues[2]} or larger"
+        }
+        text = text.replace("<=", "at most")
+        text = text.replace(">=", "at least")
+        text = text.replace("!=", "not equal to")
+        text = text.replace("==", "equals")
+
+        // 6. Algorithm-contextual cleanup (Pivot -> Divider in QuickSort)
         if (algorithmId == AlgorithmId.QUICK_SORT) {
             text = text.replace("PIVOT", "DIVIDER")
             text = text.replace("Pivot", "Divider")
             text = text.replace("pivot", "Divider")
         }
 
-        return text.trim()
+        text = multiSpaceRegex.replace(text, " ")
+        return ensureSentenceCapitalized(text)
     }
 
     /**
      * Produces a concise (`<= 24` chars), zero-jargon spatial callout pill label.
      */
-    fun humanizeCalloutLabel(raw: String): String {
+    fun humanizeCalloutLabel(
+        raw: String,
+        algorithmId: AlgorithmId = AlgorithmId.TWO_POINTERS
+    ): String {
         var label = raw
         label = gPlusHRegex.replace(label) { m ->
             "${m.groupValues[3]} (${m.groupValues[1]}+${m.groupValues[2]})"
@@ -230,7 +316,7 @@ object EverydayHumanLensMapper {
             if (n == 0) "Balanced" else "$n L tilt"
         }
         label = label.replace("ROT R", "Turn R").replace("ROT L", "Turn L")
-        label = humanizeText(label)
+        label = humanizeText(label, algorithmId)
         return if (label.length <= 24) label else label.take(23).trimEnd() + "…"
     }
 }
