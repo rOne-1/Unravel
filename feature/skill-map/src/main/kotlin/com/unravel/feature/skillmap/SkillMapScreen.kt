@@ -2,12 +2,12 @@ package com.unravel.feature.skillmap
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -39,7 +41,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.unravel.core.database.model.ActiveSessionPreferences
+import com.unravel.core.designsystem.accessibility.AccessibilityQuickSettingsSheet
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates
 import com.unravel.feature.skillmap.model.ClusterBounds
 import com.unravel.feature.skillmap.model.MasteryState
@@ -83,6 +88,7 @@ fun SkillMapRoute(
  * top brand HUD telemetry, quick-jump cluster navigation pill strip, and
  * docked "Jump Back In" frosted glass banner.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SkillMapScreen(
     uiState: SkillMapUiState,
@@ -96,6 +102,7 @@ fun SkillMapScreen(
     val typography = UnravelTheme.typography
     val glass = UnravelTheme.glass
     val hazeState = remember { HazeState() }
+    val isEveryday = uiState.experienceLens == ExperienceLens.EVERYDAY
 
     var selectedClusterIndex by remember { mutableIntStateOf(1) }
 
@@ -107,7 +114,7 @@ fun SkillMapScreen(
             .fillMaxSize()
             .background(colors.canvasVoid)
     ) {
-        // 1. Interactive 2D DAG Canvas Background (Haze Source)
+        // 1. Interactive 2D DAG Canvas Background (Haze Source + TalkBack CustomActions for all 14 topics)
         SkillMapCanvas(
             state = uiState,
             canvasState = canvasState,
@@ -119,6 +126,26 @@ fun SkillMapScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
+                .semantics {
+                    contentDescription = "Learning Path map with ${uiState.nodes.size} topics, ${uiState.masteredCount} mastered, ${uiState.unlockedCount} unlocked. Open TalkBack Actions to browse and launch any topic."
+                    customActions = uiState.nodes.map { node ->
+                        val statusLabel = when {
+                            node.masteryState == MasteryState.MASTERED -> "Mastered"
+                            node.masteryState == MasteryState.TINKERED -> "Explored"
+                            node.isUnlocked -> "Ready to explore"
+                            else -> "Locked"
+                        }
+                        CustomAccessibilityAction(
+                            label = "${node.title} ($statusLabel)${if (node.tagline.isNotBlank()) " — ${node.tagline}" else ""}"
+                        ) {
+                            onIntent(SkillMapIntent.SelectNode(node.id))
+                            if (node.isUnlocked) {
+                                onNavigateToSandbox(node.id, false)
+                            }
+                            true
+                        }
+                    }
+                }
                 .hazeSource(state = hazeState)
         )
 
@@ -142,10 +169,10 @@ fun SkillMapScreen(
                     .border(1.dp, colors.surfaceGlassBorder, hudShape)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Brand & Curriculum Completion Telemetry
                     Column {
@@ -162,78 +189,98 @@ fun SkillMapScreen(
                                 )
                             )
                             Text(
-                                text = "// DAG MAP",
-                                style = typography.hudMicroLabel.copy(
+                                text = if (isEveryday) "· LEARNING PATH" else "// DAG MAP",
+                                style = typography.captionAccessible.copy(
                                     color = colors.textTelemetry,
-                                    letterSpacing = 1.2.sp
+                                    letterSpacing = 0.8.sp
                                 )
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${uiState.masteredCount}/${uiState.totalNodes} NODES MASTERED",
-                            style = typography.hudMicroLabel.copy(
+                            text = if (isEveryday) {
+                                "${uiState.masteredCount}/${uiState.totalNodes} TOPICS MASTERED"
+                            } else {
+                                "${uiState.masteredCount}/${uiState.totalNodes} NODES MASTERED"
+                            },
+                            style = typography.captionAccessible.copy(
                                 color = colors.neonMint,
                                 fontWeight = FontWeight.SemiBold
                             )
                         )
                     }
 
-                    // Right HUD controls: [?] Onboarding Trigger + Race Mode Quick-Launch
+                    // Right HUD controls: [? Guide] + [Aa] + Compare / Race Mode (>= 48.dp touch bounds)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(colors.electricVioletDeep.copy(alpha = 0.35f))
-                                .border(1.dp, colors.electricVioletBright, CircleShape)
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() }
-                                ) {
-                                    onIntent(SkillMapIntent.ShowOnboarding(true))
-                                },
+                                .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
+                                .unravelAccessibleClick(
+                                    contentDescription = "Open Welcome Tour and Learning Path Guide",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SkillMapIntent.ShowOnboarding(true)) }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "?",
-                                style = typography.hudMicroLabel.copy(
+                                text = "? Guide",
+                                style = typography.pillLabelAccessible.copy(
                                     color = colors.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    fontWeight = FontWeight.Bold
                                 )
                             )
                         }
 
-                        // Race Mode Quick-Launch Button
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.structuralSlateMuted)
+                                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(12.dp))
+                                .unravelAccessibleClick(
+                                    contentDescription = "Display, language, and accessibility settings",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SkillMapIntent.ToggleAccessibilitySheet(true)) }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Aa",
+                                style = typography.pillLabelAccessible.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+
+                        // Race Mode / Side-by-Side Compare Quick-Launch Button
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colors.structuralSlateMuted)
                                 .border(1.dp, colors.electricVioletBright, RoundedCornerShape(12.dp))
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() }
-                                ) {
-                                    onNavigateToRaceMode()
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .unravelAccessibleClick(
+                                    contentDescription = if (isEveryday) "Open Side-by-Side Compare" else "Open Race Mode",
+                                    role = Role.Button,
+                                    onClick = onNavigateToRaceMode
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                Text(text = "⚡", fontSize = 12.sp)
                                 Text(
-                                    text = "⚡",
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = "RACE MODE",
-                                    style = typography.hudMicroLabel.copy(
+                                    text = if (isEveryday) "Compare" else "RACE MODE",
+                                    style = typography.pillLabelAccessible.copy(
                                         color = colors.textPrimary,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -267,18 +314,18 @@ fun SkillMapScreen(
                             if (freeExploreActive) colors.neonMint else colors.electricVioletBright,
                             freeExploreShape
                         )
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) {
-                            onIntent(SkillMapIntent.ToggleFreeExploration(!freeExploreActive))
-                        }
+                        .unravelAccessibleClick(
+                            contentDescription = "Free Explore unlock all topics",
+                            role = Role.Switch,
+                            stateDescription = if (freeExploreActive) "On" else "Off",
+                            onClick = { onIntent(SkillMapIntent.ToggleFreeExploration(!freeExploreActive)) }
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (freeExploreActive) "🔓 FREE EXPLORE ON" else "🔓 FREE EXPLORE",
-                        style = typography.hudMicroLabel.copy(
+                        text = if (freeExploreActive) "🔓 Free Explore On" else "🔓 Free Explore",
+                        style = typography.pillLabelAccessible.copy(
                             color = if (freeExploreActive) colors.neonMint else colors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
@@ -296,19 +343,21 @@ fun SkillMapScreen(
                             .clip(pillShape)
                             .background(pillBg)
                             .border(1.dp, pillBorder, pillShape)
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                selectedClusterIndex = cluster.clusterIndex
-                                canvasState.animateToCluster(cluster)
-                            }
+                            .unravelAccessibleClick(
+                                contentDescription = "Jump to section 0${cluster.clusterIndex}: ${cluster.title}",
+                                role = Role.Tab,
+                                stateDescription = if (isClusterSelected) "Selected" else "Not selected",
+                                onClick = {
+                                    selectedClusterIndex = cluster.clusterIndex
+                                    canvasState.animateToCluster(cluster)
+                                }
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "0${cluster.clusterIndex} · ${cluster.title}",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = if (isClusterSelected) colors.neonMint else colors.textTelemetry,
                                 fontWeight = if (isClusterSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -370,27 +419,39 @@ fun SkillMapScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.electricVioletBright)
-                                .clickable {
-                                    onIntent(SkillMapIntent.DismissLockedNodeToast)
-                                    onNavigateToSandbox(toast.prerequisiteId, false)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .unravelAccessibleClick(
+                                    contentDescription = "Open prerequisite ${toast.prerequisiteTitle}",
+                                    role = Role.Button,
+                                    onClick = {
+                                        onIntent(SkillMapIntent.DismissLockedNodeToast)
+                                        onNavigateToSandbox(toast.prerequisiteId, false)
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Open →",
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.pillLabelAccessible.copy(
                                     color = colors.textPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
                         }
-                        Text(
-                            text = "✕",
-                            style = typography.hudMicroLabel.copy(color = colors.textTelemetry),
+                        Box(
                             modifier = Modifier
-                                .clickable { onIntent(SkillMapIntent.DismissLockedNodeToast) }
-                                .padding(4.dp)
-                        )
+                                .unravelAccessibleClick(
+                                    contentDescription = "Dismiss locked topic message",
+                                    role = Role.Button,
+                                    onClick = { onIntent(SkillMapIntent.DismissLockedNodeToast) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "✕",
+                                style = typography.pillLabelAccessible.copy(color = colors.textTelemetry)
+                            )
+                        }
                     }
                 }
             }
@@ -407,9 +468,17 @@ fun SkillMapScreen(
             )
         }
 
-        // 5. 3-Slide Interactive First-Launch Onboarding Sheet (WP-77)
+        // 5. 3-Slide Interactive Welcome Tour & Learning Path Guide (Always openable via [? Guide])
         if (uiState.showOnboarding) {
             FirstLaunchOnboardingSheet(
+                isEverydayLens = isEveryday,
+                onSelectEverydayLens = { everyday ->
+                    onIntent(
+                        SkillMapIntent.SetExperienceLens(
+                            if (everyday) ExperienceLens.EVERYDAY else ExperienceLens.TECHNICAL_CODE
+                        )
+                    )
+                },
                 onBeginFirstConcept = {
                     onIntent(SkillMapIntent.CompleteOnboarding(unlockAllNodes = false))
                     onNavigateToSandbox("two_pointers", false)
@@ -420,6 +489,33 @@ fun SkillMapScreen(
                 onSkip = {
                     onIntent(SkillMapIntent.CompleteOnboarding(unlockAllNodes = false))
                 }
+            )
+        }
+
+        // 6. Shared [Aa] Display, Language & Accessibility Quick-Settings Sheet (WP-98)
+        if (uiState.isAccessibilitySheetVisible) {
+            AccessibilityQuickSettingsSheet(
+                isEverydayLens = isEveryday,
+                calmMotionEnabled = uiState.calmMotionEnabled,
+                colorBlindSymbolsEnabled = uiState.colorBlindSymbolsEnabled,
+                hapticsEnabled = uiState.hapticsEnabled,
+                onSelectEverydayLens = { everyday ->
+                    onIntent(
+                        SkillMapIntent.SetExperienceLens(
+                            if (everyday) ExperienceLens.EVERYDAY else ExperienceLens.TECHNICAL_CODE
+                        )
+                    )
+                },
+                onToggleCalmMotion = { enabled ->
+                    onIntent(SkillMapIntent.SetCalmMotionEnabled(enabled))
+                },
+                onToggleColorBlindSymbols = { enabled ->
+                    onIntent(SkillMapIntent.SetColorBlindSymbolsEnabled(enabled))
+                },
+                onToggleHaptics = { enabled ->
+                    onIntent(SkillMapIntent.SetHapticsEnabled(enabled))
+                },
+                onDismiss = { onIntent(SkillMapIntent.ToggleAccessibilitySheet(false)) }
             )
         }
     }

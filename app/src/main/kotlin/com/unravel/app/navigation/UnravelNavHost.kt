@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,6 +22,9 @@ import androidx.navigation3.ui.NavDisplay
 import com.unravel.app.di.AppContainer
 import com.unravel.core.database.dao.SkillNodeDao
 import com.unravel.core.database.repository.SessionRepository
+import com.unravel.core.designsystem.accessibility.LocalCalmMotion
+import com.unravel.core.designsystem.accessibility.LocalColorBlindSymbols
+import com.unravel.core.designsystem.accessibility.LocalHapticsEnabled
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.RaceModeScreen
@@ -45,6 +49,7 @@ fun UnravelNavHost(
     val context = LocalContext.current
     val effectiveDao: SkillNodeDao = skillNodeDao ?: remember(context) { AppContainer.getSkillNodeDao(context) }
     val effectiveSessionRepo: SessionRepository = sessionRepository ?: remember(context) { AppContainer.getSessionRepository(context) }
+    val rootSessionPrefs by effectiveSessionRepo.activeSessionFlow.collectAsStateWithLifecycle()
 
     val backStack = rememberNavBackStack(SkillMapRoute)
     androidx.compose.runtime.LaunchedEffect(initialRoute) {
@@ -73,6 +78,11 @@ fun UnravelNavHost(
         }
     }
 
+    CompositionLocalProvider(
+        LocalCalmMotion provides rootSessionPrefs.calmMotionEnabled,
+        LocalColorBlindSymbols provides rootSessionPrefs.colorBlindSymbolsEnabled,
+        LocalHapticsEnabled provides rootSessionPrefs.hapticsEnabled
+    ) {
     SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
         val entryProvider = entryProvider<NavKey> {
             entry<SkillMapRoute> {
@@ -143,7 +153,15 @@ fun UnravelNavHost(
                 }
 
                 val raceViewModel: RaceModeViewModel = viewModel(
-                    key = "racemode-${route.category}"
+                    key = "racemode-${route.category}",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                            return RaceModeViewModel(
+                                sessionRepository = effectiveSessionRepo
+                            ) as T
+                        }
+                    }
                 )
 
                 val uiState by raceViewModel.uiState.collectAsStateWithLifecycle()
@@ -163,5 +181,6 @@ fun UnravelNavHost(
             entryProvider = entryProvider,
             sharedTransitionScope = this
         )
+    }
     }
 }

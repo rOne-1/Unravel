@@ -21,6 +21,8 @@ import com.unravel.core.engine.layout.GraphLayoutEngine
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmGenerator
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.EverydayHumanLensMapper
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.core.engine.model.VisualStructureState
 import kotlinx.collections.immutable.ImmutableList
@@ -191,9 +193,10 @@ object RaceAlgorithmCatalog {
         matchup: RaceMatchup,
         inputPreset: InputPreset = matchup.defaultPreset,
         seed: Long = 42L,
-        arraySize: Int = 10
+        arraySize: Int = 10,
+        lens: ExperienceLens = ExperienceLens.EVERYDAY
     ): Pair<ImmutableList<AlgorithmFrame>, ImmutableList<AlgorithmFrame>> {
-        return when (matchup.category) {
+        val rawPair = when (matchup.category) {
             SandboxCategory.ARRAY_POINTER -> {
                 val sharedInitialState = InputPresetGenerator.generateInitialState(
                     preset = inputPreset,
@@ -235,6 +238,14 @@ object RaceAlgorithmCatalog {
                 }
                 Pair(framesA, framesB)
             }
+        }
+        return if (lens == ExperienceLens.EVERYDAY) {
+            Pair(
+                EverydayHumanLensMapper.transformTrace(matchup.algorithmA, rawPair.first),
+                EverydayHumanLensMapper.transformTrace(matchup.algorithmB, rawPair.second)
+            )
+        } else {
+            rawPair
         }
     }
 

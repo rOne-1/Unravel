@@ -1,5 +1,7 @@
 package com.unravel.feature.skillmap.model
 
+import com.unravel.core.engine.model.ExperienceLens
+
 /**
  * User and system intents consumed by [com.unravel.feature.skillmap.SkillMapViewModel].
  */
@@ -19,7 +21,7 @@ sealed interface SkillMapIntent {
     /** Clears active session in SessionRepository, dismissing Jump Back In banner. */
     data object ClearActiveSession : SkillMapIntent
 
-    /** Explicitly shows or hides the 3-slide First-Launch Onboarding sheet (WP-77). */
+    /** Explicitly shows or hides the 3-slide Welcome Tour & Learning Path Guide sheet (WP-77 / WP-98). */
     data class ShowOnboarding(val visible: Boolean) : SkillMapIntent
 
     /** Completes onboarding and optionally enables Free Exploration across all 14 nodes (WP-77). */
@@ -30,4 +32,19 @@ sealed interface SkillMapIntent {
 
     /** Dismisses the floating locked-node prerequisite toast (WP-78). */
     data object DismissLockedNodeToast : SkillMapIntent
+
+    /** WP-98: Updates the learner's Explanation Style (EVERYDAY vs TECHNICAL_CODE). */
+    data class SetExperienceLens(val lens: ExperienceLens) : SkillMapIntent
+
+    /** WP-98: Updates Calm Motion reduced-animation preference. */
+    data class SetCalmMotionEnabled(val enabled: Boolean) : SkillMapIntent
+
+    /** WP-98: Updates color-blind geometric symbol preference. */
+    data class SetColorBlindSymbolsEnabled(val enabled: Boolean) : SkillMapIntent
+
+    /** WP-98: Updates tactile haptics preference. */
+    data class SetHapticsEnabled(val enabled: Boolean) : SkillMapIntent
+
+    /** WP-98: Shows or hides the shared [Aa] Accessibility Quick-Settings sheet. */
+    data class ToggleAccessibilitySheet(val visible: Boolean) : SkillMapIntent
 }

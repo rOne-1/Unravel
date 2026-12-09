@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -35,7 +36,13 @@ data class RaceModeUiState(
     val isFinishedA: Boolean = false,
     val isFinishedB: Boolean = false,
     val isRaceFinished: Boolean = false,
-    val divergenceSummary: String? = null
+    val divergenceSummary: String? = null,
+    val experienceLens: ExperienceLens = ExperienceLens.EVERYDAY,
+    val calmMotionEnabled: Boolean = false,
+    val colorBlindSymbolsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val isGuideSheetVisible: Boolean = false,
+    val isAccessibilitySheetVisible: Boolean = false
 ) {
     val currentFrameA: AlgorithmFrame?
         get() = framesA.getOrNull(stepIndexA)

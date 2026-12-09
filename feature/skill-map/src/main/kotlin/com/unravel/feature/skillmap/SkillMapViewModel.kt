@@ -8,6 +8,7 @@ import com.unravel.core.database.repository.SessionRepository
 import com.unravel.core.database.seed.CurriculumSeed
 import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates
 import com.unravel.feature.skillmap.model.LockedNodeToast
 import com.unravel.feature.skillmap.model.MasteryState
@@ -65,6 +66,33 @@ class SkillMapViewModel(
             SkillMapIntent.DismissLockedNodeToast -> _uiState.update {
                 it.copy(lockedNodeToast = null, pulsingLockedNodeId = null)
             }
+            is SkillMapIntent.SetExperienceLens -> {
+                _uiState.update { it.copy(experienceLens = intent.lens) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository.setExperienceLens(intent.lens.name)
+                }
+            }
+            is SkillMapIntent.SetCalmMotionEnabled -> {
+                _uiState.update { it.copy(calmMotionEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository.setCalmMotionEnabled(intent.enabled)
+                }
+            }
+            is SkillMapIntent.SetColorBlindSymbolsEnabled -> {
+                _uiState.update { it.copy(colorBlindSymbolsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository.setColorBlindSymbolsEnabled(intent.enabled)
+                }
+            }
+            is SkillMapIntent.SetHapticsEnabled -> {
+                _uiState.update { it.copy(hapticsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository.setHapticsEnabled(intent.enabled)
+                }
+            }
+            is SkillMapIntent.ToggleAccessibilitySheet -> {
+                _uiState.update { it.copy(isAccessibilitySheetVisible = intent.visible) }
+            }
         }
     }
 
@@ -91,6 +119,11 @@ class SkillMapViewModel(
 
                 val entityMap = activeEntities.associateBy { it.id }
                 val freeExplore = session.freeExplorationUnlocked
+                val lens = runCatching { ExperienceLens.valueOf(session.experienceLens) }
+                    .getOrDefault(ExperienceLens.EVERYDAY)
+                val localizedClusters = SkillMapLayoutCoordinates.CLUSTER_BOUNDS.map { cluster ->
+                    cluster.copy(title = clusterTitleFor(cluster.clusterIndex, lens, cluster.title))
+                }.toImmutableList()
 
                 val uiNodes = activeEntities.map { entity ->
                     val naturalUnlocked = computeNaturalUnlocked(entity, entityMap)
@@ -111,8 +144,12 @@ class SkillMapViewModel(
                         it.id.equals(entity.id, ignoreCase = true)
                     }
                     val blueprint = algorithmId?.let { AlgorithmBlueprintRegistry.getBlueprint(it) }
-                    val humanBadge = formatHumanBadge(entity.category, algorithmId)
-                    val tagline = blueprint?.tagline.orEmpty()
+                    val humanBadge = formatHumanBadge(entity.category, algorithmId, lens)
+                    val tagline = if (lens == ExperienceLens.EVERYDAY && blueprint?.everydaySubtitle?.isNotBlank() == true) {
+                        blueprint.everydaySubtitle
+                    } else {
+                        blueprint?.tagline.orEmpty()
+                    }
 
                     SkillNodeUiModel(
                         id = entity.id,
@@ -140,6 +177,7 @@ class SkillMapViewModel(
                 _uiState.update { state ->
                     state.copy(
                         nodes = uiNodes.toImmutableList(),
+                        clusterBounds = localizedClusters,
                         activeSession = session.takeIf { it.algorithmId.isNotBlank() },
                         totalNodes = uiNodes.size,
                         masteredCount = uiNodes.count { it.masteryState == MasteryState.MASTERED },
@@ -147,7 +185,11 @@ class SkillMapViewModel(
                         isLoading = false,
                         hasCompletedOnboarding = session.hasCompletedOnboarding,
                         showOnboarding = shouldAutoShowOnboarding,
-                        freeExplorationUnlocked = freeExplore
+                        freeExplorationUnlocked = freeExplore,
+                        experienceLens = lens,
+                        calmMotionEnabled = session.calmMotionEnabled,
+                        colorBlindSymbolsEnabled = session.colorBlindSymbolsEnabled,
+                        hapticsEnabled = session.hapticsEnabled
                     )
                 }
             }
@@ -272,6 +314,40 @@ class SkillMapViewModel(
     }
 
     companion object {
+        fun clusterTitleFor(clusterIndex: Int, lens: ExperienceLens, fallback: String): String =
+            if (lens == ExperienceLens.EVERYDAY) {
+                when (clusterIndex) {
+                    1 -> "Finding Things in a Line"
+                    2 -> "Putting Things in Order"
+                    3 -> "Chains & Waiting Lines"
+                    4 -> "Decision Trees & Map Routes"
+                    else -> fallback
+                }
+            } else {
+                fallback
+            }
+
+        fun formatHumanBadge(rawCategory: String, algorithmId: AlgorithmId?, lens: ExperienceLens): String {
+            if (lens == ExperienceLens.TECHNICAL_CODE) return formatHumanBadge(rawCategory, algorithmId)
+            return when (algorithmId) {
+                AlgorithmId.TWO_POINTERS -> "LIST · Two ends inward"
+                AlgorithmId.SLIDING_WINDOW -> "LIST · Sliding frame"
+                AlgorithmId.BINARY_SEARCH -> "LIST · Halves each step"
+                AlgorithmId.BUBBLE_SORT -> "ORDER · Neighbor swaps"
+                AlgorithmId.INSERTION_SORT -> "ORDER · Hand of cards"
+                AlgorithmId.MERGE_SORT -> "ORDER · Split & merge"
+                AlgorithmId.QUICK_SORT -> "ORDER · Divider split"
+                AlgorithmId.LINKED_LIST_REVERSAL -> "CHAIN · Flip links"
+                AlgorithmId.FLOYD_CYCLE -> "CHAIN · Loop finder"
+                AlgorithmId.STACK_QUEUE_LIFO_FIFO -> "LINE · Stack & Queue"
+                AlgorithmId.BST_OPERATIONS -> "TREE · Left/Right path"
+                AlgorithmId.AVL_ROTATIONS -> "TREE · Self-balancing"
+                AlgorithmId.GRAPH_BFS_DFS -> "MAP · Ripples vs Hallway"
+                AlgorithmId.DIJKSTRA_ASTAR -> "MAP · Compass to goal"
+                null -> formatHumanBadge(rawCategory, null)
+            }
+        }
+
         fun formatHumanBadge(rawCategory: String, algorithmId: AlgorithmId?): String {
             return when (algorithmId) {
                 AlgorithmId.TWO_POINTERS -> "ARRAY · O(n)"

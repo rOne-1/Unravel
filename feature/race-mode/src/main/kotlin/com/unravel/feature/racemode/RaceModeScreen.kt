@@ -4,13 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,21 +33,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.unravel.core.designsystem.accessibility.AccessibilityQuickSettingsSheet
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.engine.RaceAlgorithmCatalog
 import com.unravel.feature.racemode.engine.RaceMatchup
 import com.unravel.feature.racemode.model.RaceModeIntent
 import com.unravel.feature.racemode.model.RaceModeUiState
 import com.unravel.feature.racemode.ui.AdaptiveRaceLayout
+import com.unravel.feature.racemode.ui.RaceGuideSheet
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -107,9 +112,12 @@ fun RaceModeScreen(
                 inputPreset = uiState.inputPreset,
                 isDiverged = uiState.isDiverged,
                 isRaceFinished = uiState.isRaceFinished,
+                experienceLens = uiState.experienceLens,
                 onCategorySelected = { onIntent(RaceModeIntent.SelectCategory(it)) },
                 onMatchupSelected = { onIntent(RaceModeIntent.SelectMatchup(it)) },
                 onPresetSelected = { onIntent(RaceModeIntent.SelectInputPreset(it)) },
+                onOpenGuide = { onIntent(RaceModeIntent.ToggleGuideSheet(true)) },
+                onOpenAccessibility = { onIntent(RaceModeIntent.ToggleAccessibilitySheet(true)) },
                 onNavigateBack = onNavigateBack,
                 isLandscape = isLandscape,
                 topPadding = statusBarPadding.calculateTopPadding(),
@@ -144,20 +152,19 @@ fun RaceModeScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "CAUSAL DIVERGENCE SUMMARY",
-                        style = typography.hudMicroLabel.copy(
+                        text = if (uiState.experienceLens == ExperienceLens.EVERYDAY) {
+                            "WHY IT FINISHED FIRST"
+                        } else {
+                            "CAUSAL DIVERGENCE SUMMARY"
+                        },
+                        style = typography.captionAccessible.copy(
                             color = colors.neonMint,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 0.8.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                     Text(
                         text = summary,
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textPrimary,
-                            fontSize = 11.sp
-                        )
+                        style = typography.storyCardBody.copy(color = colors.textPrimary)
                     )
                 }
             }
@@ -185,12 +192,43 @@ fun RaceModeScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+
+        // WP-98: Always-Available Side-by-Side Compare Guide Sheet ([? Guide])
+        if (uiState.isGuideSheetVisible) {
+            RaceGuideSheet(
+                experienceLens = uiState.experienceLens,
+                onLaunchMatchup = { matchupId -> onIntent(RaceModeIntent.SelectMatchup(matchupId)) },
+                onDismiss = { onIntent(RaceModeIntent.ToggleGuideSheet(false)) }
+            )
+        }
+
+        // WP-98: Shared [Aa] Display, Language & Accessibility Quick-Settings Sheet
+        if (uiState.isAccessibilitySheetVisible) {
+            AccessibilityQuickSettingsSheet(
+                isEverydayLens = uiState.experienceLens == ExperienceLens.EVERYDAY,
+                calmMotionEnabled = uiState.calmMotionEnabled,
+                colorBlindSymbolsEnabled = uiState.colorBlindSymbolsEnabled,
+                hapticsEnabled = uiState.hapticsEnabled,
+                onSelectEverydayLens = { everyday ->
+                    onIntent(
+                        RaceModeIntent.SetExperienceLens(
+                            if (everyday) ExperienceLens.EVERYDAY else ExperienceLens.TECHNICAL_CODE
+                        )
+                    )
+                },
+                onToggleCalmMotion = { enabled -> onIntent(RaceModeIntent.SetCalmMotionEnabled(enabled)) },
+                onToggleColorBlindSymbols = { enabled -> onIntent(RaceModeIntent.SetColorBlindSymbolsEnabled(enabled)) },
+                onToggleHaptics = { enabled -> onIntent(RaceModeIntent.SetHapticsEnabled(enabled)) },
+                onDismiss = { onIntent(RaceModeIntent.ToggleAccessibilitySheet(false)) }
+            )
+        }
     }
 }
 
 /**
- * Top bar housing navigation, title telemetry, category selector chips, and matchup options.
+ * Top bar housing navigation, title telemetry, [? Guide], [Aa], category selector chips, and matchup options.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RaceModeTopBar(
     category: SandboxCategory,
@@ -198,9 +236,12 @@ private fun RaceModeTopBar(
     inputPreset: InputPreset,
     isDiverged: Boolean,
     isRaceFinished: Boolean,
+    experienceLens: ExperienceLens,
     onCategorySelected: (SandboxCategory) -> Unit,
     onMatchupSelected: (String) -> Unit,
     onPresetSelected: (InputPreset) -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenAccessibility: () -> Unit,
     onNavigateBack: () -> Unit,
     isLandscape: Boolean,
     topPadding: androidx.compose.ui.unit.Dp,
@@ -208,6 +249,7 @@ private fun RaceModeTopBar(
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
+    val isEveryday = experienceLens == ExperienceLens.EVERYDAY
 
     val availableMatchups = remember(category) {
         RaceAlgorithmCatalog.getMatchupsByCategory(category)
@@ -219,32 +261,33 @@ private fun RaceModeTopBar(
             .padding(top = topPadding + 6.dp, start = 12.dp, end = 12.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Row 1: Back Navigation, Brand Title, Status Badge
-        Row(
+        // Row 1: Back Navigation, Brand Title, [? Guide], [Aa], Status Badge
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Back Button
+                // Back Button (>= 48.dp touch bounds)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
                         .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onNavigateBack() }
+                        .unravelAccessibleClick(
+                            contentDescription = "Navigate back to Learning Path",
+                            role = Role.Button,
+                            onClick = onNavigateBack
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "◀ BACK",
-                        style = typography.hudMicroLabel.copy(
+                        text = "◀ Back",
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
@@ -266,72 +309,120 @@ private fun RaceModeTopBar(
                             )
                         )
                         Text(
-                            text = "// RACE MODE",
-                            style = typography.hudMicroLabel.copy(
+                            text = if (isEveryday) "· COMPARE" else "// RACE MODE",
+                            style = typography.captionAccessible.copy(
                                 color = colors.textTelemetry,
-                                letterSpacing = 1.2.sp
+                                letterSpacing = 0.8.sp
                             )
                         )
                     }
                     Text(
-                        text = "DUAL-ENGINE BENCHMARK",
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textTelemetry,
-                            fontSize = 9.sp
-                        )
+                        text = if (isEveryday) "SIDE-BY-SIDE COMPARE" else "DUAL-ENGINE BENCHMARK",
+                        style = typography.captionAccessible.copy(color = colors.textTelemetry)
                     )
                 }
             }
 
-            // Status Indicator Pill
-            when {
-                isRaceFinished -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.neonMint)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "FINISHED 🏆",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.canvasVoid,
-                                fontWeight = FontWeight.Bold
-                            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // WP-98: Always-available [? Guide] pill (>= 48.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.electricVioletDeep.copy(alpha = 0.35f))
+                        .border(1.dp, colors.electricVioletBright, RoundedCornerShape(10.dp))
+                        .unravelAccessibleClick(
+                            contentDescription = "Open Side-by-Side Compare Guide",
+                            role = Role.Button,
+                            onClick = onOpenGuide
                         )
-                    }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "? Guide",
+                        style = typography.pillLabelAccessible.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
-                isDiverged -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.coralFlame)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "DIVERGED ⚠️",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
+
+                // WP-98: Shared [Aa] Accessibility Quick-Settings button (>= 48.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.structuralSlateMuted)
+                        .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(10.dp))
+                        .unravelAccessibleClick(
+                            contentDescription = "Display, language, and accessibility settings",
+                            role = Role.Button,
+                            onClick = onOpenAccessibility
                         )
-                    }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Aa",
+                        style = typography.pillLabelAccessible.copy(
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.structuralSlateMuted)
-                            .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "SYNCED",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.textTelemetry,
-                                fontWeight = FontWeight.SemiBold
+
+                // Status Indicator Pill
+                when {
+                    isRaceFinished -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.neonMint)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "FINISHED 🏆",
+                                style = typography.captionAccessible.copy(
+                                    color = colors.canvasVoid,
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
-                        )
+                        }
+                    }
+                    isDiverged -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.coralFlame)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (isEveryday) "AHEAD ⚡" else "DIVERGED ⚠️",
+                                style = typography.captionAccessible.copy(
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.structuralSlateMuted)
+                                .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "SYNCED",
+                                style = typography.captionAccessible.copy(
+                                    color = colors.textTelemetry,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -363,16 +454,18 @@ private fun RaceModeTopBar(
                         .clip(shape)
                         .background(bg)
                         .border(1.dp, border, shape)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onCategorySelected(cat) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Category $label",
+                            role = Role.Tab,
+                            stateDescription = if (isSelected) "Selected" else "Not selected",
+                            onClick = { onCategorySelected(cat) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.pillLabelAccessible.copy(
                             color = textColor,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )
@@ -401,19 +494,20 @@ private fun RaceModeTopBar(
                             .clip(shape)
                             .background(bg)
                             .border(1.dp, border, shape)
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) { onMatchupSelected(matchup.id) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .unravelAccessibleClick(
+                                contentDescription = "Matchup ${matchup.title}",
+                                role = Role.Tab,
+                                stateDescription = if (isMatchupSelected) "Selected" else "Not selected",
+                                onClick = { onMatchupSelected(matchup.id) }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = matchup.title,
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = textColor,
-                                fontWeight = if (isMatchupSelected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 10.sp
+                                fontWeight = if (isMatchupSelected) FontWeight.Bold else FontWeight.Normal
                             )
                         )
                     }
@@ -446,19 +540,20 @@ private fun RaceModeTopBar(
                                 if (selected) colors.neonMint else colors.surfaceGlassBorder,
                                 shape
                             )
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) { onPresetSelected(preset) }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                            .unravelAccessibleClick(
+                                contentDescription = "Dataset preset $label",
+                                role = Role.Tab,
+                                stateDescription = if (selected) "Selected" else "Not selected",
+                                onClick = { onPresetSelected(preset) }
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.pillLabelAccessible.copy(
                                 color = if (selected) colors.neonMint else colors.textTelemetry,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 9.5.sp
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                             )
                         )
                     }
@@ -514,51 +609,53 @@ private fun RaceModeFloatingDock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                // Reset Button
+                // Reset Button (>= 48.dp hit target)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
                         .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onResetRace() }
+                        .unravelAccessibleClick(
+                            contentDescription = "Reset comparison to step 1",
+                            role = Role.Button,
+                            onClick = onResetRace
+                        )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "↺ RESET",
-                        style = typography.hudMicroLabel.copy(
+                        text = "↺ Reset",
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
-                // Step Backward Nudger
+                // Step Backward Nudger (>= 48.dp hit target)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
                         .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onStepBackward() }
+                        .unravelAccessibleClick(
+                            contentDescription = "Step backward one tick",
+                            role = Role.Button,
+                            onClick = onStepBackward
+                        )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "⏮ STEP",
-                        style = typography.hudMicroLabel.copy(
+                        text = "⏮ Step",
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
-                // Play / Pause Toggle Button (Hero Action)
+                // Play / Pause Toggle Button (Hero Action, >= 48.dp hit target)
                 val playButtonBg by animateColorAsState(
                     targetValue = if (isPlaying) colors.coralFlame else colors.electricVioletBright,
                     animationSpec = tween(durationMillis = 200),
@@ -569,61 +666,64 @@ private fun RaceModeFloatingDock(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(playButtonBg)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onTogglePlayPause() }
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = if (isPlaying) "Pause comparison" else "Start comparison",
+                            role = Role.Button,
+                            stateDescription = if (isPlaying) "Playing" else "Paused",
+                            onClick = onTogglePlayPause
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isPlaying) "⏸ PAUSE" else "▶ RACE",
-                        style = typography.hudMicroLabel.copy(
+                        text = if (isPlaying) "⏸ Pause" else "▶ Run",
+                        style = typography.pillLabelAccessible.copy(
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
-                // Step Forward Nudger
+                // Step Forward Nudger (>= 48.dp hit target)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
                         .border(1.dp, colors.surfaceGlassBorder, RoundedCornerShape(8.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onStepForward() }
+                        .unravelAccessibleClick(
+                            contentDescription = "Step forward one tick",
+                            role = Role.Button,
+                            onClick = onStepForward
+                        )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "STEP ⏭",
-                        style = typography.hudMicroLabel.copy(
+                        text = "Step ⏭",
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
-                // Speed Multiplier Pill
+                // Speed Multiplier Pill (>= 48.dp hit target)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.structuralSlateMuted)
                         .border(1.dp, colors.neonMint.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() }
-                        ) { onCycleSpeed() }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .unravelAccessibleClick(
+                            contentDescription = "Comparison playback speed ${playbackSpeed}x. Tap to change speed.",
+                            role = Role.Button,
+                            onClick = onCycleSpeed
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "${playbackSpeed}x",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.pillLabelAccessible.copy(
                             color = colors.neonMint,
                             fontWeight = FontWeight.Bold
                         )

@@ -2,9 +2,11 @@ package com.unravel.feature.racemode
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.unravel.core.database.repository.SessionRepository
 import com.unravel.core.engine.generator.InputPreset
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.feature.racemode.engine.RaceAlgorithmCatalog
 import com.unravel.feature.racemode.engine.RaceDivergenceSummarizer
@@ -27,10 +29,20 @@ import kotlin.math.abs
  * real-time comparison/mutation deltas, divergence detection, and winner resolution.
  */
 class RaceModeViewModel(
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val sessionRepository: SessionRepository? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(RaceModeUiState())
+    private val _uiState = MutableStateFlow(
+        RaceModeUiState(
+            experienceLens = sessionRepository?.getActiveSession()?.experienceLens?.let { name ->
+                runCatching { ExperienceLens.valueOf(name) }.getOrDefault(ExperienceLens.EVERYDAY)
+            } ?: ExperienceLens.EVERYDAY,
+            calmMotionEnabled = sessionRepository?.getActiveSession()?.calmMotionEnabled ?: false,
+            colorBlindSymbolsEnabled = sessionRepository?.getActiveSession()?.colorBlindSymbolsEnabled ?: true,
+            hapticsEnabled = sessionRepository?.getActiveSession()?.hapticsEnabled ?: true
+        )
+    )
     val uiState: StateFlow<RaceModeUiState> = _uiState.asStateFlow()
 
     private var tickerJob: Job? = null
@@ -60,6 +72,33 @@ class RaceModeViewModel(
             is RaceModeIntent.SelectCategory -> selectCategory(intent.category)
             is RaceModeIntent.SelectInputPreset -> selectInputPreset(intent.preset)
             is RaceModeIntent.SetSpeed -> setSpeed(intent.speed)
+            is RaceModeIntent.ToggleGuideSheet -> _uiState.update { it.copy(isGuideSheetVisible = intent.visible) }
+            is RaceModeIntent.ToggleAccessibilitySheet -> _uiState.update { it.copy(isAccessibilitySheetVisible = intent.visible) }
+            is RaceModeIntent.SetExperienceLens -> {
+                _uiState.update { it.copy(experienceLens = intent.lens) }
+                loadMatchup(_uiState.value.selectedMatchupId, overridePreset = _uiState.value.inputPreset)
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setExperienceLens(intent.lens.name)
+                }
+            }
+            is RaceModeIntent.SetCalmMotionEnabled -> {
+                _uiState.update { it.copy(calmMotionEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setCalmMotionEnabled(intent.enabled)
+                }
+            }
+            is RaceModeIntent.SetColorBlindSymbolsEnabled -> {
+                _uiState.update { it.copy(colorBlindSymbolsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setColorBlindSymbolsEnabled(intent.enabled)
+                }
+            }
+            is RaceModeIntent.SetHapticsEnabled -> {
+                _uiState.update { it.copy(hapticsEnabled = intent.enabled) }
+                viewModelScope.launch(dispatcher) {
+                    sessionRepository?.setHapticsEnabled(intent.enabled)
+                }
+            }
         }
     }
 
@@ -69,7 +108,8 @@ class RaceModeViewModel(
         val preset = overridePreset ?: matchup.defaultPreset
         val (framesA, framesB) = RaceAlgorithmCatalog.generateMatchupFrames(
             matchup = matchup,
-            inputPreset = preset
+            inputPreset = preset,
+            lens = _uiState.value.experienceLens
         )
 
         _uiState.update { state ->

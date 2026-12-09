@@ -14,8 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.unravel.core.database.model.ActiveSessionPreferences
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -153,12 +153,11 @@ fun JumpBackInBanner(
                     .clip(dockShape)
                     .background(colors.surfaceGlass)
                     .border(1.dp, colors.surfaceGlassBorder, dockShape)
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) {
-                        onResumeClick(session.algorithmId)
-                    }
+                    .unravelAccessibleClick(
+                        contentDescription = "Jump back into ${formatAlgorithmTitle(session.algorithmId)}, step ${session.stepIndex + 1}",
+                        role = Role.Button,
+                        onClick = { onResumeClick(session.algorithmId) }
+                    )
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Column(
@@ -198,18 +197,17 @@ fun JumpBackInBanner(
                                 text = formatElapsedTime(session.timestampEpochMs),
                                 style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
                             )
-                            // Dismiss close button
+                            // Dismiss close button (>= 48.dp hit target via unravelAccessibleClick)
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .unravelAccessibleClick(
+                                        contentDescription = "Dismiss jump back in banner",
+                                        role = Role.Button,
+                                        onClick = onDismissClick
+                                    )
+                                    .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(colors.structuralSlateMuted)
-                                    .clickable(
-                                        indication = null,
-                                        interactionSource = remember { MutableInteractionSource() }
-                                    ) {
-                                        onDismissClick()
-                                    },
+                                    .background(colors.structuralSlateMuted),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Canvas(modifier = Modifier.size(9.dp)) {

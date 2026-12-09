@@ -48,6 +48,7 @@ import com.unravel.core.designsystem.theme.TextTelemetry
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.SandboxCategory
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.racemode.model.RaceModeUiState
@@ -121,7 +122,8 @@ fun AdaptiveRaceLayout(
                         mutationDelta = uiState.mutationDelta,
                         statusText = statusBannerText,
                         isDiverged = uiState.isDiverged,
-                        isRaceFinished = uiState.isRaceFinished
+                        isRaceFinished = uiState.isRaceFinished,
+                        experienceLens = uiState.experienceLens
                     )
                 }
 
@@ -139,6 +141,7 @@ fun AdaptiveRaceLayout(
                         stepIndex = uiState.stepIndexA,
                         totalSteps = uiState.totalStepsA,
                         isWinner = isWinnerA,
+                        experienceLens = uiState.experienceLens,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -158,6 +161,7 @@ fun AdaptiveRaceLayout(
                         stepIndex = uiState.stepIndexB,
                         totalSteps = uiState.totalStepsB,
                         isWinner = isWinnerB,
+                        experienceLens = uiState.experienceLens,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -195,7 +199,8 @@ fun AdaptiveRaceLayout(
                         mutationDelta = uiState.mutationDelta,
                         statusText = statusBannerText,
                         isDiverged = uiState.isDiverged,
-                        isRaceFinished = uiState.isRaceFinished
+                        isRaceFinished = uiState.isRaceFinished,
+                        experienceLens = uiState.experienceLens
                     )
                 }
 
@@ -228,7 +233,8 @@ private fun EngineCanvasContainer(
     stepIndex: Int,
     totalSteps: Int,
     isWinner: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
@@ -327,20 +333,15 @@ private fun EngineCanvasContainer(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val isEveryday = experienceLens == ExperienceLens.EVERYDAY
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "CMP: $comparisons",
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textTelemetry,
-                            fontSize = 9.5.sp
-                        )
+                        text = if (isEveryday) "Checks: $comparisons" else "CMP: $comparisons",
+                        style = typography.captionAccessible.copy(color = colors.textTelemetry)
                     )
                     Text(
-                        text = "MUT: $mutations",
-                        style = typography.hudMicroLabel.copy(
-                            color = colors.textTelemetry,
-                            fontSize = 9.5.sp
-                        )
+                        text = if (isEveryday) "Changes: $mutations" else "MUT: $mutations",
+                        style = typography.captionAccessible.copy(color = colors.textTelemetry)
                     )
                 }
             }
@@ -413,10 +414,12 @@ private fun RealTimeDeltaHud(
     statusText: String,
     isDiverged: Boolean,
     isRaceFinished: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
+    val isEveryday = experienceLens == ExperienceLens.EVERYDAY
 
     val accentColor = when {
         isRaceFinished -> colors.neonMint
@@ -445,17 +448,16 @@ private fun RealTimeDeltaHud(
                 else -> colors.textTelemetry
             }
             Text(
-                text = "Δ CMP: ${formatDeltaMetric(comparisonDelta)}",
-                style = typography.hudMicroLabel.copy(
+                text = if (isEveryday) "Δ Checks: ${formatDeltaMetric(comparisonDelta)}" else "Δ CMP: ${formatDeltaMetric(comparisonDelta)}",
+                style = typography.captionAccessible.copy(
                     color = cmpColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.Bold
                 )
             )
 
             Text(
                 text = "•",
-                style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                style = typography.captionAccessible.copy(color = colors.textTelemetry)
             )
 
             // Delta Mutations Badge
@@ -465,11 +467,10 @@ private fun RealTimeDeltaHud(
                 else -> colors.textTelemetry
             }
             Text(
-                text = "Δ MUT: ${formatDeltaMetric(mutationDelta)}",
-                style = typography.hudMicroLabel.copy(
+                text = if (isEveryday) "Δ Changes: ${formatDeltaMetric(mutationDelta)}" else "Δ MUT: ${formatDeltaMetric(mutationDelta)}",
+                style = typography.captionAccessible.copy(
                     color = mutColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.Bold
                 )
             )
 
