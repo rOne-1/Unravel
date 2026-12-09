@@ -54,6 +54,7 @@ object EverydayHumanLensMapper {
         "j", "right" -> "Right"
         "j+1" -> "Next"
         "pivot" -> "Divider"
+        "pivotlocked" -> "Locked"
         "key" -> "Card"
         "prev" -> "Behind"
         "curr" -> "Here"

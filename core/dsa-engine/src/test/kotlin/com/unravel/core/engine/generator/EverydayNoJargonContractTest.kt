@@ -205,6 +205,77 @@ class EverydayNoJargonContractTest {
         )
     }
 
+    @Test
+    @DisplayName("WP-102: EVERYDAY lens enforces zero pointer-index leaks, zero math-shorthand in prose, zero QuickSort pivot leaks, and uppercase sentence starts")
+    fun testEverydaySentenceHygieneAndZeroMathShorthand() {
+        val leakedSpotRegex = Regex("""\bspot\s+(high|low|mid|i|j|left|right)\b""", RegexOption.IGNORE_CASE)
+        val rawOperators = listOf("..", ">=", "<=", "!=", "==")
+
+        for (algoId in AlgorithmId.entries) {
+            val bp = AlgorithmBlueprintRegistry.getBlueprint(algoId)
+            for (variant in bp.variants) {
+                val frames = runGenerator(algoId, variant.variantId, ExperienceLens.EVERYDAY)
+                for (frame in frames) {
+                    val ctx = "WP102[$algoId/${variant.variantId} step=${frame.stepIndex}]"
+                    val n = frame.narrative
+                    val proseFields = listOfNotNull(
+                        "headline" to n.headline,
+                        "causalReason" to n.causalReason,
+                        n.challengePrompt?.let { "challengePrompt" to it },
+                        n.challengeWrongHint?.let { "challengeWrongHint" to it }
+                    )
+
+                    for ((fieldName, text) in proseFields) {
+                        val trimmed = text.trim()
+                        if (trimmed.isNotEmpty() && trimmed[0].isLetter()) {
+                            assertTrue(
+                                trimmed[0].isUpperCase(),
+                                "$ctx.$fieldName must start with an uppercase letter: \"$trimmed\""
+                            )
+                        }
+                        assertFalse(
+                            leakedSpotRegex.containsMatchIn(trimmed),
+                            "$ctx.$fieldName leaked unmapped pointer index in: \"$trimmed\""
+                        )
+                        for (op in rawOperators) {
+                            assertFalse(
+                                trimmed.contains(op),
+                                "$ctx.$fieldName leaked raw math/slice operator '$op' in: \"$trimmed\""
+                            )
+                        }
+                        if (algoId == AlgorithmId.QUICK_SORT) {
+                            assertFalse(
+                                trimmed.contains("pivot", ignoreCase = true),
+                                "$ctx.$fieldName leaked 'pivot' in QuickSort EVERYDAY prose: \"$trimmed\""
+                            )
+                        }
+                    }
+
+                    if (algoId == AlgorithmId.QUICK_SORT) {
+                        for (callout in n.canvasCallouts) {
+                            assertFalse(
+                                callout.label.contains("pivot", ignoreCase = true),
+                                "$ctx.callout leaked 'pivot' in QuickSort EVERYDAY callout: \"${callout.label}\""
+                            )
+                        }
+                        val ptrs = (frame.structureState as? VisualStructureState.ArrayState)?.pointers?.keys.orEmpty()
+                        assertFalse(
+                            ptrs.any { it.contains("pivot", ignoreCase = true) },
+                            "$ctx.pointers leaked 'pivot' in QuickSort EVERYDAY pointers: $ptrs"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Explicitly verify QuickSort Step 0 callout uses DIVIDER = (never PIVOT =)
+        val qsFirst = runGenerator(AlgorithmId.QUICK_SORT, "quicksort_lomuto", ExperienceLens.EVERYDAY).first()
+        assertTrue(
+            qsFirst.narrative.canvasCallouts.any { it.label.startsWith("DIVIDER =") },
+            "QuickSort EVERYDAY Step 0 must emit 'DIVIDER = ...' callout (found ${qsFirst.narrative.canvasCallouts.map { it.label }})"
+        )
+    }
+
     private fun runGenerator(
         algorithmId: AlgorithmId,
         variantId: String,
