@@ -51,6 +51,27 @@ data class OnboardingSlideSpec(
 )
 
 object OnboardingSlides {
+    val EVERYDAY: List<OnboardingSlideSpec> = listOf(
+        OnboardingSlideSpec(
+            index = 0,
+            eyebrow = "01 · VISUAL INTUITION",
+            title = "Untangle Ideas Visually",
+            body = "Every topic in Unravel runs as a clear step-by-step ribbon. Scrub through decisions, see what changes, and learn why each move happens."
+        ),
+        OnboardingSlideSpec(
+            index = 1,
+            eyebrow = "02 · THREE WAYS TO PRACTICE",
+            title = "Three Ways to Practice",
+            body = "Watch steps through with plain Why explanations · Try lets you reshape inputs & test tricky cases · Decide lets you pick the next move yourself."
+        ),
+        OnboardingSlideSpec(
+            index = 2,
+            eyebrow = "03 · START HERE",
+            title = "Start at Group 01 · Two Pointers",
+            body = "Follow the guided Learning Path from Lists through Decision Trees and Map Routes, or unlock all 14 topics right away to explore freely."
+        )
+    )
+
     val ALL: List<OnboardingSlideSpec> = listOf(
         OnboardingSlideSpec(
             index = 0,
@@ -71,6 +92,9 @@ object OnboardingSlides {
             body = "Follow the guided DAG from Arrays through Trees and Pathfinding, or unlock all 14 algorithms immediately to explore freely."
         )
     )
+
+    fun forLens(isEverydayLens: Boolean): List<OnboardingSlideSpec> =
+        if (isEverydayLens) EVERYDAY else ALL
 }
 
 /**
@@ -91,7 +115,7 @@ fun FirstLaunchOnboardingSheet(
     val typography = UnravelTheme.typography
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentSlide by remember { mutableIntStateOf(0) }
-    val slides = OnboardingSlides.ALL
+    val slides = OnboardingSlides.forLens(isEverydayLens)
     val slide = slides[currentSlide]
 
     ModalBottomSheet(
@@ -153,13 +177,13 @@ fun FirstLaunchOnboardingSheet(
                     border = colors.surfaceGlassBorder
                 )
                 1 -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThreeModesVisualCard()
+                    ThreeModesVisualCard(isEverydayLens = isEverydayLens)
                     OnboardingStylePicker(
                         isEverydayLens = isEverydayLens,
                         onSelectEverydayLens = onSelectEverydayLens
                     )
                 }
-                else -> ClusterZeroOnePreviewCard()
+                else -> ClusterZeroOnePreviewCard(isEverydayLens = isEverydayLens)
             }
 
             // Title & Description
@@ -367,29 +391,28 @@ private fun SplitRibbonVisualCard(
 }
 
 @Composable
-private fun ThreeModesVisualCard() {
+private fun ThreeModesVisualCard(isEverydayLens: Boolean = true) {
     val colors = UnravelTheme.colors
-    val typography = UnravelTheme.typography
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ModeSummaryTile(
-            badge = "LEARN",
-            desc = "Scrub steps + Why HUD",
+            badge = if (isEverydayLens) "WATCH" else "LEARN",
+            desc = if (isEverydayLens) "Scrub steps + Why card" else "Scrub steps + Why HUD",
             accent = colors.electricVioletBright,
             modifier = Modifier.weight(1f)
         )
         ModeSummaryTile(
-            badge = "BUILD",
-            desc = "Edit data & worst cases",
+            badge = if (isEverydayLens) "TRY" else "BUILD",
+            desc = if (isEverydayLens) "Edit data & tricky cases" else "Edit data & worst cases",
             accent = colors.neonMint,
             modifier = Modifier.weight(1f)
         )
         ModeSummaryTile(
-            badge = "PREDICT",
-            desc = "Choose the next move",
+            badge = if (isEverydayLens) "DECIDE" else "PREDICT",
+            desc = "Pick the next move",
             accent = colors.coralFlame,
             modifier = Modifier.weight(1f)
         )
@@ -495,7 +518,7 @@ private fun OnboardingStylePicker(
 }
 
 @Composable
-private fun ClusterZeroOnePreviewCard() {
+private fun ClusterZeroOnePreviewCard(isEverydayLens: Boolean = true) {
     val colors = UnravelTheme.colors
     val typography = UnravelTheme.typography
 
@@ -509,8 +532,8 @@ private fun ClusterZeroOnePreviewCard() {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = "CLUSTER 01 · ARRAY · O(n)",
-            style = typography.hudMicroLabel.copy(
+            text = if (isEverydayLens) "GROUP 01 · LIST · One smooth pass" else "CLUSTER 01 · ARRAY · O(n)",
+            style = typography.captionAccessible.copy(
                 color = colors.neonMint,
                 fontWeight = FontWeight.Bold
             )
@@ -523,10 +546,13 @@ private fun ClusterZeroOnePreviewCard() {
             )
         )
         Text(
-            text = "Converge L & R from both ends to eliminate O(n²) pairs in one linear sweep.",
-            style = typography.hudMicroLabel.copy(
-                color = colors.textTelemetry,
-                fontSize = 11.sp
+            text = if (isEverydayLens) {
+                "Move Left and Right inward from both ends to find a matching pair in one sweep."
+            } else {
+                "Converge L & R from both ends to eliminate O(n²) pairs in one linear sweep."
+            },
+            style = typography.captionAccessible.copy(
+                color = colors.textTelemetry
             )
         )
     }

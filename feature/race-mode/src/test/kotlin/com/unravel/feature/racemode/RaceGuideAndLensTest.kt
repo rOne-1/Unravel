@@ -58,4 +58,16 @@ class RaceGuideAndLensTest {
         assertFalse(repo.getActiveSession().colorBlindSymbolsEnabled)
         assertFalse(repo.getActiveSession().hapticsEnabled)
     }
+
+    @Test
+    @DisplayName("WP-104: formatRacePaneSubheader emits plain-English speed intuition in EVERYDAY and Big-O in TECHNICAL_CODE")
+    fun testRacePaneSubheaderLensParity() {
+        for (algorithmId in com.unravel.core.engine.model.AlgorithmId.entries) {
+            val everyday = com.unravel.feature.racemode.ui.formatRacePaneSubheader(algorithmId, ExperienceLens.EVERYDAY)
+            val technical = com.unravel.feature.racemode.ui.formatRacePaneSubheader(algorithmId, ExperienceLens.TECHNICAL_CODE)
+            assertTrue(everyday.isNotBlank(), "Everyday subheader blank for $algorithmId")
+            assertFalse(everyday.contains("O("), "Everyday subheader leaked Big-O for $algorithmId: $everyday")
+            assertTrue(technical.contains("O("), "Technical subheader missing Big-O for $algorithmId: $technical")
+        }
+    }
 }

@@ -35,6 +35,7 @@ import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.CanvasVoid
 import com.unravel.core.designsystem.theme.UnravelTheme
 import com.unravel.core.engine.model.CallStackFrame
+import com.unravel.core.engine.model.ExperienceLens
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -63,12 +64,51 @@ object CallStackBreadcrumbFormatter {
     }
 
     /**
+     * Lens-aware breadcrumb chip label (WP-104):
+     * - [ExperienceLens.EVERYDAY]: plain step group such as `Split (0 to 9)` or `Merge (0 to 4)`.
+     * - [ExperienceLens.TECHNICAL_CODE]: compact function signature such as `quickSort(0,9)`.
+     */
+    fun formatChipLabel(frame: CallStackFrame, lens: ExperienceLens): String {
+        if (lens == ExperienceLens.TECHNICAL_CODE) return formatChipLabel(frame)
+        val friendlyName = when (frame.functionName.lowercase()) {
+            "quicksort", "partition" -> "Split"
+            "mergesort" -> "Sort"
+            "merge" -> "Merge"
+            "binarysearch" -> "Search"
+            "insert", "avlinsert", "bstinsert" -> "Add"
+            "delete", "avldelete", "bstdelete" -> "Remove"
+            "dfs", "bfs" -> "Explore"
+            else -> frame.functionName
+                .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                .replace('_', ' ')
+                .replaceFirstChar { it.uppercase() }
+        }
+        if (frame.parameters.isEmpty()) return friendlyName
+        val low = frame.parameters["low"] ?: frame.parameters["left"] ?: frame.parameters["start"]
+        val high = frame.parameters["high"] ?: frame.parameters["right"] ?: frame.parameters["end"]
+        return if (low != null && high != null) {
+            "$friendlyName ($low to $high)"
+        } else {
+            "$friendlyName (${frame.parameters.values.joinToString(", ")})"
+        }
+    }
+
+    /**
      * Formats 1-based depth badge enforcing the invariant `currentDepth <= effectiveMax` (DEFECT-BETA-009).
      */
-    fun formatDepthBadge(currentDepth: Int, maxDepth: Int): String {
+    fun formatDepthBadge(currentDepth: Int, maxDepth: Int): String =
+        formatDepthBadge(currentDepth = currentDepth, maxDepth = maxDepth, lens = ExperienceLens.TECHNICAL_CODE)
+
+    /**
+     * Lens-aware 1-based depth badge (WP-104):
+     * - [ExperienceLens.EVERYDAY]: `LEVEL X/Y`
+     * - [ExperienceLens.TECHNICAL_CODE]: `DEPTH X/Y`
+     */
+    fun formatDepthBadge(currentDepth: Int, maxDepth: Int, lens: ExperienceLens): String {
         val safeCurrent = currentDepth.coerceAtLeast(0)
         val safeMax = maxOf(safeCurrent, maxDepth.coerceAtLeast(0))
-        return "DEPTH $safeCurrent/$safeMax"
+        val prefix = if (lens == ExperienceLens.EVERYDAY) "LEVEL" else "DEPTH"
+        return "$prefix $safeCurrent/$safeMax"
     }
 }
 
@@ -80,7 +120,8 @@ object CallStackBreadcrumbFormatter {
 fun CallStackBreadcrumbStrip(
     callStack: ImmutableList<CallStackFrame>,
     maxRecursionDepth: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceLens: ExperienceLens = ExperienceLens.EVERYDAY
 ) {
     if (callStack.isEmpty()) return
 
@@ -101,7 +142,8 @@ fun CallStackBreadcrumbStrip(
 
     val depthLabel = CallStackBreadcrumbFormatter.formatDepthBadge(
         currentDepth = callStack.size,
-        maxDepth = maxRecursionDepth
+        maxDepth = maxRecursionDepth,
+        lens = experienceLens
     )
     val stripShape = RoundedCornerShape(8.dp)
 
@@ -147,7 +189,7 @@ fun CallStackBreadcrumbStrip(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = CallStackBreadcrumbFormatter.formatChipLabel(frame),
+                            text = CallStackBreadcrumbFormatter.formatChipLabel(frame, experienceLens),
                             style = typography.hudMicroLabel.copy(
                                 color = if (isActive) colors.textPrimary else colors.textTelemetry,
                                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
@@ -201,8 +243,9 @@ fun CallStackBreadcrumbStrip(
                     modifier = Modifier.padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val isEveryday = experienceLens == ExperienceLens.EVERYDAY
                     Text(
-                        text = "ACTIVE CALL STACK ($depthLabel)",
+                        text = if (isEveryday) "ACTIVE STEP LAYERS ($depthLabel)" else "ACTIVE CALL STACK ($depthLabel)",
                         style = typography.hudMicroLabel.copy(
                             color = colors.electricVioletBright,
                             fontWeight = FontWeight.Bold
@@ -211,6 +254,11 @@ fun CallStackBreadcrumbStrip(
                     callStack.forEachIndexed { idx, frame ->
                         val isTop = idx == 0
                         val params = frame.parameters.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                        val frameRowText = if (isEveryday) {
+                            CallStackBreadcrumbFormatter.formatChipLabel(frame, experienceLens)
+                        } else {
+                            "${frame.functionName}($params)"
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -230,7 +278,7 @@ fun CallStackBreadcrumbStrip(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${frame.functionName}($params)",
+                                    text = frameRowText,
                                     style = typography.hudMicroLabel.copy(
                                         color = if (isTop) colors.textPrimary else colors.textTelemetry
                                     )

@@ -126,6 +126,31 @@ object TreeViewportLayoutCalculator {
 }
 
 /**
+ * WP-104: Pure lens-aware badge formatter for AVL balance factor and height badges.
+ * - [ExperienceLens.EVERYDAY]: `Level`, `Tilt 2R`, `Tilt 1L`, `3 tall`
+ * - [ExperienceLens.TECHNICAL_CODE]: `BF:0`, `BF:-2`, `BF:1`, `h:3`
+ */
+object TreeBadgeFormatter {
+    fun formatBalanceBadge(balanceFactor: Int, lens: ExperienceLens): String =
+        if (lens == ExperienceLens.EVERYDAY) {
+            when {
+                balanceFactor == 0 -> "Level"
+                balanceFactor < 0 -> "Tilt ${kotlin.math.abs(balanceFactor)}R"
+                else -> "Tilt ${balanceFactor}L"
+            }
+        } else {
+            "BF:$balanceFactor"
+        }
+
+    fun formatHeightBadge(height: Int, lens: ExperienceLens): String =
+        if (lens == ExperienceLens.EVERYDAY) {
+            "$height tall"
+        } else {
+            "h:$height"
+        }
+}
+
+/**
  * High-performance Compose Canvas rendering hierarchical trees, tensioned branch splines,
  * AVL-only balance factor badges (`showBalanceMetrics`), 2-child `candidateNodeIds` rings,
  * optional ghost insertion slots, and a safe-viewport bottom traversal tray.
@@ -154,6 +179,19 @@ fun HierarchyTreeCanvas(
     val calmMotionActive = CalmMotion.isCalmActive(calmMotionPref, systemAnimScale)
     val accessibilitySummary = remember(state, accessibilityLens) {
         buildCanvasAccessibilitySummary(state, accessibilityLens)
+    }
+    // WP-104 / Guardrail 3: Precompute lens-aware AVL badge labels outside onDraw (0 onDraw allocations)
+    val badgeLabelsByNodeId = remember(state.nodes, state.showBalanceMetrics, accessibilityLens) {
+        if (!state.showBalanceMetrics) {
+            emptyMap()
+        } else {
+            state.nodes.associate { node ->
+                node.id.toString() to (
+                    TreeBadgeFormatter.formatBalanceBadge(node.balanceFactor, accessibilityLens) to
+                        TreeBadgeFormatter.formatHeightBadge(node.height, accessibilityLens)
+                    )
+            }
+        }
     }
 
     val padLeftPx = with(density) { contentPadding.calculateStartPadding(layoutDirection).toPx() }
@@ -449,7 +487,8 @@ fun HierarchyTreeCanvas(
 
             // AVL-only Balance Factor & Height Badges (hidden in standard BST mode per WP-65 / Blueprint §4)
             if (state.showBalanceMetrics) {
-                val bfText = "BF:${node.balanceFactor}"
+                val cachedPair = badgeLabelsByNodeId[nodeId]
+                val bfText = cachedPair?.first ?: TreeBadgeFormatter.formatBalanceBadge(node.balanceFactor, accessibilityLens)
                 val bfMeasure = textMeasurer.measure(bfText, badgeTextStyle)
                 val badgeW = bfMeasure.size.width + 6.dp.toPx()
                 val badgeH = bfMeasure.size.height + 3.dp.toPx()
@@ -479,7 +518,7 @@ fun HierarchyTreeCanvas(
                     topLeft = Offset(badgeLeft + 3.dp.toPx(), badgeTop + 1.5.dp.toPx())
                 )
 
-                val hText = "h:${node.height}"
+                val hText = cachedPair?.second ?: TreeBadgeFormatter.formatHeightBadge(node.height, accessibilityLens)
                 val hMeasure = textMeasurer.measure(hText, heightTextStyle)
                 val hY = (ny + nodeRadiusPx + 2.dp.toPx())
                     .coerceAtMost(((layout.trayRect?.top ?: (size.height - padBottomPx)) - hMeasure.size.height).coerceAtLeast(padTopPx))
@@ -548,11 +587,14 @@ fun HierarchyTreeCanvas(
                     val bfObstacleTop: Float
                     val bfObstacleBottom: Float
                     if (state.showBalanceMetrics && node != null) {
-                        val bfMeasure = textMeasurer.measure("BF:${node.balanceFactor}", badgeTextStyle)
+                        val cachedPair = badgeLabelsByNodeId[anchor.nodeId]
+                        val bfText = cachedPair?.first ?: TreeBadgeFormatter.formatBalanceBadge(node.balanceFactor, accessibilityLens)
+                        val bfMeasure = textMeasurer.measure(bfText, badgeTextStyle)
                         val badgeH = bfMeasure.size.height + 3.dp.toPx()
                         bfObstacleTop = (pos.y - nodeRadiusPx - badgeH / 2f)
                             .coerceIn(padTopPx, (size.height - padBottomPx - badgeH).coerceAtLeast(padTopPx))
-                        val hMeasure = textMeasurer.measure("h:${node.height}", heightTextStyle)
+                        val hText = cachedPair?.second ?: TreeBadgeFormatter.formatHeightBadge(node.height, accessibilityLens)
+                        val hMeasure = textMeasurer.measure(hText, heightTextStyle)
                         val hY = (pos.y + nodeRadiusPx + 2.dp.toPx())
                             .coerceAtMost(((layout.trayRect?.top ?: (size.height - padBottomPx)) - hMeasure.size.height).coerceAtLeast(padTopPx))
                         bfObstacleBottom = hY + hMeasure.size.height
