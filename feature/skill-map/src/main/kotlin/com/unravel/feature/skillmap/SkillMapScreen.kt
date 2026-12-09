@@ -398,16 +398,15 @@ fun SkillMapScreen(
                     ) {
                         Text(
                             text = "🔒 ${toast.lockedNodeTitle} is locked",
-                            style = typography.hudMicroLabel.copy(
+                            style = typography.captionAccessible.copy(
                                 color = colors.coralFlame,
                                 fontWeight = FontWeight.Bold
                             )
                         )
                         Text(
                             text = "Complete ${toast.prerequisiteTitle} (or toggle Free Explore) to unlock.",
-                            style = typography.hudMicroLabel.copy(
-                                color = colors.textPrimary,
-                                fontSize = 11.sp
+                            style = typography.captionAccessible.copy(
+                                color = colors.textPrimary
                             )
                         )
                     }

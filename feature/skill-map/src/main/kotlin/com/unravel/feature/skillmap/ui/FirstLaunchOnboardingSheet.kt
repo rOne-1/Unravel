@@ -439,17 +439,15 @@ private fun ModeSummaryTile(
     ) {
         Text(
             text = badge,
-            style = typography.hudMicroLabel.copy(
+            style = typography.captionAccessible.copy(
                 color = accent,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp
+                fontWeight = FontWeight.Bold
             )
         )
         Text(
             text = desc,
-            style = typography.hudMicroLabel.copy(
-                color = colors.textPrimary,
-                fontSize = 10.sp
+            style = typography.captionAccessible.copy(
+                color = colors.textPrimary
             )
         )
     }

@@ -318,7 +318,7 @@ private fun EngineCanvasContainer(
                         ) {
                             Text(
                                 text = "WINNER 🏆",
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.captionAccessible.copy(
                                     color = colors.canvasVoid,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -346,10 +346,9 @@ private fun EngineCanvasContainer(
                 ) {
                     Text(
                         text = "STEP $stepText/$totalText",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.captionAccessible.copy(
                             color = colors.neonMint,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }
@@ -497,16 +496,15 @@ private fun RealTimeDeltaHud(
 
             Text(
                 text = "•",
-                style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                style = typography.captionAccessible.copy(color = colors.textTelemetry)
             )
 
             // Status Description
             Text(
                 text = statusText,
-                style = typography.hudMicroLabel.copy(
+                style = typography.captionAccessible.copy(
                     color = accentColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.Bold
                 )
             )
         }
