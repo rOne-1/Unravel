@@ -43,14 +43,18 @@ class AccessibilityComplianceTest {
     }
 
     @Test
-    @DisplayName("WP-99: 0 raw .clickable modifiers across Sandbox, Skill Map, Race Mode, and shared A11y sheets")
+    @DisplayName("WP-99 / WP-106: 0 raw .clickable modifiers across app, core/*, and feature/* src/main")
     fun testZeroRawClickableModifiersAcrossAllFeatureModules() {
         val root = resolveRepoRoot()
         val uiDirs = listOf(
+            File(root, "app/src/main/kotlin"),
+            File(root, "core/design-system/src/main/kotlin"),
+            File(root, "core/canvas-renderer/src/main/kotlin"),
+            File(root, "core/database/src/main/kotlin"),
+            File(root, "core/dsa-engine/src/main/kotlin"),
             File(root, "feature/sandbox/src/main/kotlin"),
             File(root, "feature/skill-map/src/main/kotlin"),
-            File(root, "feature/race-mode/src/main/kotlin"),
-            File(root, "core/design-system/src/main/kotlin/com/unravel/core/designsystem/accessibility")
+            File(root, "feature/race-mode/src/main/kotlin")
         )
 
         val violations = mutableListOf<String>()

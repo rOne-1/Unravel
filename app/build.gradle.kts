@@ -14,6 +14,12 @@ plugins {
 
 android {
     namespace = "com.unravel.app"
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -38,8 +44,14 @@ dependencies {
 
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 abstract class PackageBetaDistributionTask : DefaultTask() {
@@ -61,14 +73,14 @@ abstract class PackageBetaDistributionTask : DefaultTask() {
             outDir.mkdirs()
         }
 
-        val targetApk = File(outDir, "unravel-v0.9.0-beta.3.apk")
+        val targetApk = File(outDir, "unravel-v0.9.1-rc.1.apk")
         src.copyTo(targetApk, overwrite = true)
 
         val digest = MessageDigest.getInstance("SHA-256")
         val hashBytes = digest.digest(targetApk.readBytes())
         val sha256Hex = hashBytes.joinToString("") { byte -> "%02x".format(byte) }
 
-        val checksumFile = File(outDir, "unravel-v0.9.0-beta.3.apk.sha256")
+        val checksumFile = File(outDir, "unravel-v0.9.1-rc.1.apk.sha256")
         checksumFile.writeText("$sha256Hex  ${targetApk.name}\n")
 
         val sizeMb = targetApk.length().toDouble() / (1024 * 1024)
