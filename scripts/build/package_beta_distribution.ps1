@@ -1,18 +1,18 @@
 ﻿# ==============================================================================
 # Unravel (com.unravel.app) — Standalone Beta Release Packaging & Distribution
-# Target Release: v0.8.0-beta.2 | Signed Distribution Verification
+# Target Release: v0.9.0-beta.3 | Signed Distribution Verification
 # ==============================================================================
 
 param(
-    [string]$ApkPath = "release-artifacts/unravel-v0.8.0-beta.2.apk",
-    [string]$Sha256Path = "release-artifacts/unravel-v0.8.0-beta.2.apk.sha256",
+    [string]$ApkPath = "release-artifacts/unravel-v0.9.0-beta.3.apk",
+    [string]$Sha256Path = "release-artifacts/unravel-v0.9.0-beta.3.apk.sha256",
     [string]$BuildToolsVersion = "36.0.0",
     [bool]$InstallOnEmulator = $true
 )
 
 Write-Host "=========================================================================="
 Write-Host " [Unravel Packaging] Beta Release Packaging & Distribution Audit          "
-Write-Host " Target Release: v0.8.0-beta.2 | Signed APK & SHA-256 Checksum            "
+Write-Host " Target Release: v0.9.0-beta.3 | Signed APK & SHA-256 Checksum            "
 Write-Host "=========================================================================="
 
 # 1. Execute Gradle Beta Distribution Task

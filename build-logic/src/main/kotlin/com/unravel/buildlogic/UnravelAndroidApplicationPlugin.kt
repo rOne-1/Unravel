@@ -23,8 +23,8 @@ class UnravelAndroidApplicationPlugin : Plugin<Project> {
                 applicationId = "com.unravel.app"
                 minSdk = 26
                 targetSdk = 36
-                versionCode = 8
-                versionName = "0.8.0-beta.2"
+                versionCode = 9
+                versionName = "0.9.0-beta.3"
                 testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
             }
 
