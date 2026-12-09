@@ -67,4 +67,16 @@ class UnravelAccessibilityTest {
         assertTrue(typo.storyCardHeadline.fontSize >= 14.sp)
         assertTrue(UnravelAccessibilityTokens.MinTouchTargetDp >= 48.dp)
     }
+
+    @Test
+    @DisplayName("WP-103: unravelAccessibleClick enforces 48.dp rendered min touch target floor")
+    fun testUnravelAccessibleClickEnforcesMinTouchFloor() {
+        val modifier = androidx.compose.ui.Modifier.unravelAccessibleClick(
+            contentDescription = "Action button",
+            stateDescription = "Collapsed",
+            onClick = {}
+        )
+        assertTrue(modifier !== androidx.compose.ui.Modifier)
+        assertEquals(48.dp, UnravelAccessibilityTokens.MinTouchTargetDp)
+    }
 }

@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.CanvasVoid
 import com.unravel.core.designsystem.theme.CoralFlame
 import com.unravel.core.designsystem.theme.ElectricVioletBright
@@ -82,7 +83,12 @@ fun CallStackOverlay(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded },
+                    .unravelAccessibleClick(
+                        contentDescription = "Toggle call stack overlay",
+                        role = Role.Button,
+                        stateDescription = if (isExpanded) "Expanded" else "Collapsed",
+                        onClick = { isExpanded = !isExpanded }
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

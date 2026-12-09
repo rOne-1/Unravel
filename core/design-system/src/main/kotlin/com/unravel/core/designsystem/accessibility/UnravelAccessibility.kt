@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -76,6 +77,10 @@ fun Modifier.unravelAccessibleClick(
         onClickLabel = onClickLabel,
         role = role,
         onClick = onClick
+    )
+    .defaultMinSize(
+        minWidth = UnravelAccessibilityTokens.MinTouchTargetDp,
+        minHeight = UnravelAccessibilityTokens.MinTouchTargetDp
     )
 
 /**

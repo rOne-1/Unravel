@@ -107,4 +107,21 @@ class HierarchyTreeCanvasTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("WP-104: TreeBadgeFormatter emits human balance/height badges in EVERYDAY and BF:/h: in TECHNICAL_CODE")
+    fun testTreeBadgeFormatterLensParity() {
+        val everyday = com.unravel.core.engine.model.ExperienceLens.EVERYDAY
+        val technical = com.unravel.core.engine.model.ExperienceLens.TECHNICAL_CODE
+
+        assertEquals("Level", TreeBadgeFormatter.formatBalanceBadge(0, everyday))
+        assertEquals("Tilt 2R", TreeBadgeFormatter.formatBalanceBadge(-2, everyday))
+        assertEquals("Tilt 1L", TreeBadgeFormatter.formatBalanceBadge(1, everyday))
+        assertEquals("3 tall", TreeBadgeFormatter.formatHeightBadge(3, everyday))
+
+        assertEquals("BF:0", TreeBadgeFormatter.formatBalanceBadge(0, technical))
+        assertEquals("BF:-2", TreeBadgeFormatter.formatBalanceBadge(-2, technical))
+        assertEquals("BF:1", TreeBadgeFormatter.formatBalanceBadge(1, technical))
+        assertEquals("h:3", TreeBadgeFormatter.formatHeightBadge(3, technical))
+    }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.unravel.core.canvasrenderer.stack.CallStackBreadcrumbStrip
 import com.unravel.core.designsystem.accessibility.unravelAccessibleClick
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.core.engine.model.VisualStructureState
 import com.unravel.feature.sandbox.model.SandboxMode
 import com.unravel.feature.sandbox.model.SandboxUiState
@@ -32,18 +33,35 @@ import com.unravel.feature.sandbox.model.SandboxUiState
  */
 object MissionBannerFormatter {
     fun formatGoalReadout(state: SandboxUiState): String {
+        val isEveryday = state.experienceLens == ExperienceLens.EVERYDAY
         if (state.sandboxMode == SandboxMode.CHALLENGE_BE_THE_ALGO) {
-            return "DECISIONS: ${state.challengeAttemptsCorrect}/${state.challengeAttemptsTotal} (${state.decisionSyncPercent}% SYNC)"
+            return if (isEveryday) {
+                "Correct: ${state.challengeAttemptsCorrect} of ${state.challengeAttemptsTotal} (${state.decisionSyncPercent}%)"
+            } else {
+                "DECISIONS: ${state.challengeAttemptsCorrect}/${state.challengeAttemptsTotal} (${state.decisionSyncPercent}% SYNC)"
+            }
         }
         val frame = state.currentFrame
         val phase = frame?.narrative?.phaseTitle.orEmpty()
         val arrayTarget = (frame?.structureState as? VisualStructureState.ArrayState)?.targetValue
         val metrics = frame?.metrics
         return when {
-            arrayTarget != null -> "GOAL: TARGET = $arrayTarget · STEP ${state.currentFrameIndex + 1}/${maxOf(1, state.totalFrames)}"
+            arrayTarget != null -> if (isEveryday) {
+                "Goal: Find $arrayTarget · Step ${state.currentFrameIndex + 1} of ${maxOf(1, state.totalFrames)}"
+            } else {
+                "GOAL: TARGET = $arrayTarget · STEP ${state.currentFrameIndex + 1}/${maxOf(1, state.totalFrames)}"
+            }
             phase.isNotBlank() -> phase
-            metrics != null -> "CMP: ${metrics.comparisons} · SWAPS: ${metrics.swaps}"
-            else -> state.conceptBlueprint.tagline
+            metrics != null -> if (isEveryday) {
+                "Checks: ${metrics.comparisons} · Swaps: ${metrics.swaps}"
+            } else {
+                "CMP: ${metrics.comparisons} · SWAPS: ${metrics.swaps}"
+            }
+            else -> if (isEveryday) {
+                state.conceptBlueprint.everydaySubtitle.ifBlank { state.conceptBlueprint.tagline }
+            } else {
+                state.conceptBlueprint.tagline
+            }
         }
     }
 }
@@ -132,12 +150,13 @@ fun MissionAndVariantStrip(
             }
         }
 
-        // Row 2: Compact 32.dp CallStackBreadcrumbStrip (only when recursion stack is active)
+        // Row 2: Compact CallStackBreadcrumbStrip (only when recursion stack is active)
         val callStack = state.currentFrame?.callStack
         if (!callStack.isNullOrEmpty()) {
             CallStackBreadcrumbStrip(
                 callStack = callStack,
-                maxRecursionDepth = maxOf(callStack.size, state.currentFrame.metrics.maxRecursionDepth)
+                maxRecursionDepth = maxOf(callStack.size, state.currentFrame.metrics.maxRecursionDepth),
+                experienceLens = state.experienceLens
             )
         }
     }

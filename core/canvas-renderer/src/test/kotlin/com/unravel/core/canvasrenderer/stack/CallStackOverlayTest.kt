@@ -1,6 +1,7 @@
 package com.unravel.core.canvasrenderer.stack
 
 import com.unravel.core.engine.model.CallStackFrame
+import com.unravel.core.engine.model.ExperienceLens
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -83,5 +84,29 @@ class CallStackOverlayTest {
         // Depth badge clamps maxDepth >= currentDepth so impossible "5/4" can never render (DEFECT-BETA-009)
         assertEquals("DEPTH 5/5", CallStackBreadcrumbFormatter.formatDepthBadge(currentDepth = 5, maxDepth = 4))
         assertEquals("DEPTH 2/4", CallStackBreadcrumbFormatter.formatDepthBadge(currentDepth = 2, maxDepth = 4))
+    }
+
+    @Test
+    @DisplayName("WP-104: CallStackBreadcrumbFormatter formats EVERYDAY chips and LEVEL badge without function syntax")
+    fun testEverydayLensCallStackFormatting() {
+        val quickFrame = CallStackFrame(
+            id = Uuid.random(),
+            functionName = "quickSort",
+            parameters = persistentMapOf("low" to "0", "high" to "9"),
+            depth = 1
+        )
+        val mergeFrame = CallStackFrame(
+            id = Uuid.random(),
+            functionName = "merge",
+            parameters = persistentMapOf("low" to "0", "mid" to "2", "high" to "4"),
+            depth = 2
+        )
+
+        assertEquals("Split (0 to 9)", CallStackBreadcrumbFormatter.formatChipLabel(quickFrame, ExperienceLens.EVERYDAY))
+        assertEquals("Merge (0 to 4)", CallStackBreadcrumbFormatter.formatChipLabel(mergeFrame, ExperienceLens.EVERYDAY))
+        assertEquals("quickSort(0,9)", CallStackBreadcrumbFormatter.formatChipLabel(quickFrame, ExperienceLens.TECHNICAL_CODE))
+
+        assertEquals("LEVEL 2/4", CallStackBreadcrumbFormatter.formatDepthBadge(2, 4, ExperienceLens.EVERYDAY))
+        assertEquals("DEPTH 2/4", CallStackBreadcrumbFormatter.formatDepthBadge(2, 4, ExperienceLens.TECHNICAL_CODE))
     }
 }

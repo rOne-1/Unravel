@@ -246,7 +246,7 @@ fun LiveCodeTraceSheet(
                 Text(
                     text = "▲",
                     color = colors.textTelemetry,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.rotate(chevronRotation)
                 )
             }
@@ -297,16 +297,16 @@ fun LiveCodeTraceSheet(
                                     style = typography.codeXRayBody.copy(
                                         color = if (isLineActive) colors.electricVioletBright else colors.textTelemetry,
                                         fontWeight = if (isLineActive) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     ),
-                                    modifier = Modifier.width(20.dp)
+                                    modifier = Modifier.width(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = annotatedLine,
                                     style = typography.codeXRayBody.copy(
                                         color = colors.textPrimary,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     )
                                 )
                             }
@@ -340,18 +340,18 @@ fun LiveCodeTraceSheet(
                                             ) {
                                                 Text(
                                                     text = watch.name,
-                                                    style = typography.hudMicroLabel.copy(
+                                                    style = typography.captionAccessible.copy(
                                                         color = colors.textTelemetry,
                                                         fontWeight = FontWeight.Medium
                                                     )
                                                 )
                                                 Text(
                                                     text = "=",
-                                                    style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                                                    style = typography.captionAccessible.copy(color = colors.textTelemetry)
                                                 )
                                                 Text(
                                                     text = watch.displayValue,
-                                                    style = typography.hudMicroLabel.copy(
+                                                    style = typography.captionAccessible.copy(
                                                         color = valueColor,
                                                         fontWeight = FontWeight.Bold
                                                     )

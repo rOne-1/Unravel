@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.ExperienceLens
 import com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates
 import com.unravel.feature.skillmap.model.ClusterBounds
 import com.unravel.feature.skillmap.model.MasteryState
@@ -97,13 +98,17 @@ fun SkillMapCanvas(
     val arrowPath = remember { Path() }
 
     // Pre-measured Cluster visuals outside onDraw
-    val clusterDrawModels = remember(state.clusterBounds, density, colors.textTelemetry) {
+    val clusterDrawModels = remember(state.clusterBounds, state.experienceLens, density, colors.textTelemetry) {
         state.clusterBounds.map { cluster ->
             val left = cluster.minX * density.density
             val top = cluster.minY * density.density
             val width = (cluster.maxX - cluster.minX) * density.density
             val height = (cluster.maxY - cluster.minY) * density.density
-            val headerText = "// 0${cluster.clusterIndex} · ${cluster.title}"
+            val headerText = if (state.experienceLens == ExperienceLens.EVERYDAY) {
+                "0${cluster.clusterIndex} · ${cluster.title}"
+            } else {
+                "// 0${cluster.clusterIndex} · ${cluster.title}"
+            }
             val headerLayout = textMeasurer.measure(
                 text = headerText,
                 style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
@@ -170,9 +175,10 @@ fun SkillMapCanvas(
                     text = node.tagline,
                     style = typography.hudMicroLabel.copy(
                         color = colors.textTelemetry.copy(alpha = if (node.isUnlocked) 0.85f else 0.45f),
-                        fontSize = 8.5.sp
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp
                     ),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     constraints = Constraints(maxWidth = maxTextWidthPx)
                 )

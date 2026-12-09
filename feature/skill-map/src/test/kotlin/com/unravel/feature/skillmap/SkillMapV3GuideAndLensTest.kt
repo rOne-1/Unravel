@@ -79,4 +79,24 @@ class SkillMapV3GuideAndLensTest {
         vm.onIntent(SkillMapIntent.ShowOnboarding(true))
         assertTrue(vm.uiState.value.showOnboarding)
     }
+
+    @Test
+    @DisplayName("WP-104: OnboardingSlides.forLens(true) uses Watch/Try/Decide and Learning Path without LEARN/BUILD/PREDICT/DAG")
+    fun testOnboardingSlidesEverydayParity() {
+        val everydaySlides = com.unravel.feature.skillmap.ui.OnboardingSlides.forLens(isEverydayLens = true)
+        val combinedEveryday = everydaySlides.joinToString(" ") { "${it.eyebrow} ${it.title} ${it.body}" }
+        assertTrue(combinedEveryday.contains("Watch"))
+        assertTrue(combinedEveryday.contains("Try"))
+        assertTrue(combinedEveryday.contains("Decide"))
+        assertTrue(combinedEveryday.contains("Learning Path"))
+        assertFalse(combinedEveryday.contains("LEARN"))
+        assertFalse(combinedEveryday.contains("BUILD"))
+        assertFalse(combinedEveryday.contains("PREDICT"))
+        assertFalse(combinedEveryday.contains("DAG"))
+
+        val techSlides = com.unravel.feature.skillmap.ui.OnboardingSlides.forLens(isEverydayLens = false)
+        val combinedTech = techSlides.joinToString(" ") { "${it.eyebrow} ${it.title} ${it.body}" }
+        assertTrue(combinedTech.contains("LEARN"))
+        assertTrue(combinedTech.contains("PREDICT"))
+    }
 }

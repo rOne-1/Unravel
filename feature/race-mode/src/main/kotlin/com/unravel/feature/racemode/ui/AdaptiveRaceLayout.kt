@@ -46,6 +46,7 @@ import com.unravel.core.designsystem.theme.ElectricVioletBright
 import com.unravel.core.designsystem.theme.NeonMint
 import com.unravel.core.designsystem.theme.TextTelemetry
 import com.unravel.core.designsystem.theme.UnravelTheme
+import com.unravel.core.engine.model.AlgorithmBlueprintRegistry
 import com.unravel.core.engine.model.AlgorithmFrame
 import com.unravel.core.engine.model.AlgorithmId
 import com.unravel.core.engine.model.ExperienceLens
@@ -59,6 +60,24 @@ import com.unravel.feature.racemode.model.RaceModeUiState
 fun formatDeltaMetric(delta: Int): String = when {
     delta > 0 -> "+$delta"
     else -> "$delta"
+}
+
+/**
+ * WP-104: Formats the Race Mode pane speed subheader according to [ExperienceLens].
+ * - [ExperienceLens.EVERYDAY]: Concise plain-English speed intuition from [AlgorithmBlueprintRegistry].
+ * - [ExperienceLens.TECHNICAL_CODE]: Big-O time & space complexity (`O(n log n) · O(log n)`).
+ */
+fun formatRacePaneSubheader(algorithmId: AlgorithmId, lens: ExperienceLens): String {
+    if (lens == ExperienceLens.TECHNICAL_CODE) {
+        return "${algorithmId.timeComplexityBest} · ${algorithmId.spaceComplexity}"
+    }
+    val plain = AlgorithmBlueprintRegistry.getBlueprint(algorithmId).speedIntuitionPlain.trim()
+    val firstSentence = plain.substringBefore('.').substringBefore('—').trim()
+    return if (firstSentence.length <= 54) {
+        firstSentence
+    } else {
+        firstSentence.take(51).trimEnd() + "…"
+    }
 }
 
 /**
@@ -177,6 +196,7 @@ fun AdaptiveRaceLayout(
                     stepIndex = uiState.stepIndexA,
                     totalSteps = uiState.totalStepsA,
                     isWinner = isWinnerA,
+                    experienceLens = uiState.experienceLens,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -212,6 +232,7 @@ fun AdaptiveRaceLayout(
                     stepIndex = uiState.stepIndexB,
                     totalSteps = uiState.totalStepsB,
                     isWinner = isWinnerB,
+                    experienceLens = uiState.experienceLens,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -297,7 +318,7 @@ private fun EngineCanvasContainer(
                         ) {
                             Text(
                                 text = "WINNER 🏆",
-                                style = typography.hudMicroLabel.copy(
+                                style = typography.captionAccessible.copy(
                                     color = colors.canvasVoid,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -307,11 +328,11 @@ private fun EngineCanvasContainer(
                 }
 
                 Text(
-                    text = "${algorithmId.timeComplexityBest} · ${algorithmId.spaceComplexity}",
-                    style = typography.hudMicroLabel.copy(
-                        color = colors.textTelemetry,
-                        fontSize = 9.5.sp
-                    )
+                    text = formatRacePaneSubheader(algorithmId, experienceLens),
+                    style = typography.captionAccessible.copy(
+                        color = colors.textTelemetry
+                    ),
+                    maxLines = 1
                 )
             }
 
@@ -325,10 +346,9 @@ private fun EngineCanvasContainer(
                 ) {
                     Text(
                         text = "STEP $stepText/$totalText",
-                        style = typography.hudMicroLabel.copy(
+                        style = typography.captionAccessible.copy(
                             color = colors.neonMint,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
+                            fontWeight = FontWeight.Bold
                         )
                     )
                 }
@@ -476,16 +496,15 @@ private fun RealTimeDeltaHud(
 
             Text(
                 text = "•",
-                style = typography.hudMicroLabel.copy(color = colors.textTelemetry)
+                style = typography.captionAccessible.copy(color = colors.textTelemetry)
             )
 
             // Status Description
             Text(
                 text = statusText,
-                style = typography.hudMicroLabel.copy(
+                style = typography.captionAccessible.copy(
                     color = accentColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.Bold
                 )
             )
         }

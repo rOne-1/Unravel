@@ -31,8 +31,8 @@ object SkillMapCanvasMath {
     const val MIN_SCALE: Float = 0.5f
     const val MAX_SCALE: Float = 2.5f
 
-    const val NODE_WIDTH_DP: Float = 156f
-    const val NODE_HEIGHT_DP: Float = 76f
+    const val NODE_WIDTH_DP: Float = 188f
+    const val NODE_HEIGHT_DP: Float = 92f
     const val HIT_PADDING_DP: Float = 12f
     const val SLACK_SAG_DP: Float = 36f
     const val ARROW_LENGTH_DP: Float = 8f

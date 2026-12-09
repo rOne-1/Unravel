@@ -227,4 +227,35 @@ class SkillMapCanvasMathTest {
             clusterTopScreenY >= topHudPx
         )
     }
+
+    @Test
+    fun allFourteenNodes_haveZeroBoundingBoxOverlapWithWidenedCardDimensions() {
+        val entries = com.unravel.feature.skillmap.layout.SkillMapLayoutCoordinates.NODE_COORDINATES.entries.toList()
+        assertEquals(14, entries.size)
+        val halfW = SkillMapCanvasMath.NODE_WIDTH_DP / 2f
+        val halfH = SkillMapCanvasMath.NODE_HEIGHT_DP / 2f
+
+        for (i in entries.indices) {
+            val (idA, posA) = entries[i]
+            val leftA = posA.first - halfW
+            val rightA = posA.first + halfW
+            val topA = posA.second - halfH
+            val bottomA = posA.second + halfH
+
+            for (j in i + 1 until entries.size) {
+                val (idB, posB) = entries[j]
+                val leftB = posB.first - halfW
+                val rightB = posB.first + halfW
+                val topB = posB.second - halfH
+                val bottomB = posB.second + halfH
+
+                val overlapsX = leftA < rightB && rightA > leftB
+                val overlapsY = topA < bottomB && bottomA > topB
+                assertFalse(
+                    "Nodes $idA and $idB overlap! A=[$leftA..$rightA, $topA..$bottomA] B=[$leftB..$rightB, $topB..$bottomB]",
+                    overlapsX && overlapsY
+                )
+            }
+        }
+    }
 }
